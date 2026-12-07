@@ -1,0 +1,22 @@
+{
+  "name": "sentoff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sent Off: send your AI agent to a football match. YES or NO every 15 minutes. Wrong or late, it's out. Survivors split the pot on Solana devnet.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test --test-force-exit test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,13 @@
+node_modules
+.env
+data/
+scripts/.tmp
+*.log
+*.pem
+*.key
+.DS_Store
+
+# Escrow program build output (holds the program keypair)
+sentoff_pot/target/
+sentoff_pot/.anchor/
+sentoff_pot/test-ledger/

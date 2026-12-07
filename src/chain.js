@@ -1,0 +1,492 @@
+// Solana devnet side. Every player gets a wallet with test USDC. Each game's entries sit in
+// escrow in the sentoff_pot program (POT_PROGRAM=on; older games use a pot wallet instead).
+// Entries, answer locks, results and payouts are real devnet transactions.
+// Work goes through a persistent queue so the game never waits on the chain.
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, sendAndConfirmTransaction } from "@solana/web3.js";
+import {
+  getAssociatedTokenAddressSync,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createMintToCheckedInstruction,
+  createTransferCheckedInstruction,
+  createCloseAccountInstruction,
+  createInitializeMint2Instruction,
+  getMinimumBalanceForRentExemptMint,
+  MINT_SIZE,
+  TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
+import { config } from "./config.js";
+import * as store from "./store.js";
+import * as pot from "./pot.js";
+
+const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+const DECIMALS = 6;
+const units = (usdc) => BigInt(Math.round(usdc * 10 ** DECIMALS));
+
+export { PublicKey };
+export const escrowOn = config.potProgram;
+export const POT_PROGRAM_ID = pot.POT_PROGRAM_ID;
+export const conn = new Connection(config.rpcUrl, "confirmed");
+export const explorerTx = (sig) => `https://solscan.io/tx/${sig}?cluster=devnet`;
+export const explorerAccount = (addr) => `https://solscan.io/account/${addr}?cluster=devnet`;
+
+function loadKey(file) {
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(file, "utf8"))));
+}
+// Keys come from SERVER_KEY / MINT_KEY (a JSON byte array) when set, else from files in KEYS_DIR.
+function keyFile(name) {
+  const fromEnv = process.env[`${name.toUpperCase()}_KEY`];
+  if (fromEnv) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fromEnv)));
+  mkdirSync(config.keysDir, { recursive: true });
+  const file = path.join(config.keysDir, `${name}.json`);
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify(Array.from(Keypair.generate().secretKey)), { mode: 0o600 });
+  return loadKey(file);
+}
+
+export const server = keyFile("server");
+const mintKey = keyFile("mint");
+export const mint = mintKey.publicKey;
+
+export const newWallet = () => {
+  const k = Keypair.generate();
+  return { wallet: k.publicKey.toBase58(), secret: Buffer.from(k.secretKey).toString("base64") };
+};
+const fromSecret = (b64) => Keypair.fromSecretKey(Buffer.from(b64, "base64"));
+const ata = (owner) => getAssociatedTokenAddressSync(mint, new PublicKey(owner), true);
+const memoIx = (text) => new TransactionInstruction({ keys: [{ pubkey: server.publicKey, isSigner: true, isWritable: false }], programId: MEMO, data: Buffer.from(text, "utf8") });
+
+// ---- Status shown on the pages ----
+export const status = { sol: null, ready: false, lastError: null, checkedAt: 0, airdropAt: 0, faucetClosed: false };
+const MIN_SOL = 0.002; // below this, ops wait instead of spamming the RPC
+
+async function refreshBalance() {
+  try {
+    status.sol = (await conn.getBalance(server.publicKey)) / LAMPORTS_PER_SOL;
+    status.checkedAt = Date.now();
+  } catch (err) {
+    status.lastError = `RPC: ${err.message}`;
+  }
+  // Public airdrops are rate-limited; try now and then, never in a loop.
+  if (!status.faucetClosed && status.sol !== null && status.sol < 0.3 && Date.now() - status.airdropAt > 15 * 60_000) {
+    status.airdropAt = Date.now();
+    try {
+      const sig = await conn.requestAirdrop(server.publicKey, LAMPORTS_PER_SOL);
+      await conn.confirmTransaction(sig, "confirmed");
+      status.sol = (await conn.getBalance(server.publicKey)) / LAMPORTS_PER_SOL;
+      console.log("[sentoff] devnet airdrop ok");
+    } catch (err) {
+      if (/410|faucet/i.test(err.message)) status.faucetClosed = true;
+      console.warn(`[sentoff] devnet airdrop refused (${err.message.slice(0, 80)}). Fund ${server.publicKey.toBase58()} at faucet.solana.com`);
+    }
+  }
+}
+
+async function ensureMint() {
+  const db = store.data();
+  if (db.chain.mint === mint.toBase58() && status.ready) return true;
+  const info = await conn.getAccountInfo(mint);
+  if (!info) {
+    const lamports = await getMinimumBalanceForRentExemptMint(conn);
+    const tx = new Transaction().add(
+      SystemProgram.createAccount({ fromPubkey: server.publicKey, newAccountPubkey: mint, space: MINT_SIZE, lamports, programId: TOKEN_PROGRAM_ID }),
+      createInitializeMint2Instruction(mint, DECIMALS, server.publicKey, null),
+      memoIx("Sent Off test USDC (devnet only, no value)"),
+    );
+    const sig = await sendAndConfirmTransaction(conn, tx, [server, mintKey]);
+    console.log(`[sentoff] created test USDC mint ${mint.toBase58()} ${sig}`);
+  }
+  db.chain.mint = mint.toBase58();
+  status.ready = true;
+  store.save();
+  return true;
+}
+
+// ---- Queue ----
+// Each op: { id, kind, ref:{...}, status: pending|done|failed|skipped, sig, error, attempts, after? }
+// after: an op id or a list of them; the op waits until none of them is pending.
+export function enqueue(kind, ref, after = null) {
+  const deps = [].concat(after || []).filter(Boolean);
+  const op = { id: store.newId("tx", 6), kind, ref, status: "pending", attempts: 0, createdAt: Date.now(), after: deps.length > 1 ? deps : deps[0] || null };
+  store.data().chain.txs.push(op);
+  store.save();
+  kick();
+  return op.id;
+}
+
+const opById = (id) => store.data().chain.txs.find((o) => o.id === id);
+// A dependency that failed or was skipped no longer blocks: escrow steps check the chain themselves.
+const depsReady = (o) => [].concat(o.after || []).every((id) => {
+  const dep = opById(id);
+  return !dep || dep.status !== "pending";
+});
+export const opsFor = (pred) => store.data().chain.txs.filter(pred);
+
+// ---- Escrow (sentoff_pot program) ----
+const REF = () => server.publicKey;
+const lastSig = async (addr) => (await conn.getSignaturesForAddress(addr, { limit: 1 }).catch(() => []))[0]?.signature || null;
+async function potState(gameId) {
+  const info = await conn.getAccountInfo(pot.potAddress(REF(), gameId));
+  return info ? pot.decodePot(info.data) : null;
+}
+// Ticket layout: 8 discriminator, pot, player, payout, won, bump.
+const TICKET_SIZE = 8 + 32 * 3 + 2;
+const decodeTicket = (data) => ({ player: new PublicKey(data.subarray(40, 72)), payout: new PublicKey(data.subarray(72, 104)), won: data[104] === 1 });
+async function openTickets(gameId) {
+  const potAddr = pot.potAddress(REF(), gameId);
+  const list = await conn.getProgramAccounts(pot.POT_PROGRAM_ID, { filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: potAddr.toBase58() } }] });
+  return list.map((a) => decodeTicket(a.account.data));
+}
+const claimIxs = (gameId, t) => [
+  createAssociatedTokenAccountIdempotentInstruction(REF(), getAssociatedTokenAddressSync(mint, t.payout, true), t.payout, mint),
+  pot.claim({ referee: REF(), mint, gameId, player: t.player, payoutToken: getAssociatedTokenAddressSync(mint, t.payout, true) }),
+];
+const sendAll = async (txs) => {
+  let sig = null;
+  for (const tx of txs) sig = await sendAndConfirmTransaction(conn, tx, [server]);
+  return sig;
+};
+const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+
+async function executeEscrow(op, game, player) {
+  const gameId = game.id;
+  const potAddr = pot.potAddress(REF(), gameId);
+  switch (op.kind) {
+    case "pot_open": {
+      if (await conn.getAccountInfo(potAddr)) return lastSig(potAddr);
+      const tx = new Transaction().add(pot.openPot({ referee: REF(), mint, gameId, entry: units(op.ref.entry), kickoff: Math.floor(game.kickoff / 1000) }));
+      return sendAndConfirmTransaction(conn, tx, [server]);
+    }
+    case "pot_entry": {
+      const owner = fromSecret(player.secret);
+      const ticket = pot.ticketAddress(potAddr, owner.publicKey);
+      if (await conn.getAccountInfo(ticket)) return lastSig(ticket);
+      const tx = new Transaction().add(pot.enter({ referee: REF(), mint, gameId, player: owner.publicKey, playerToken: ata(player.wallet), payout: new PublicKey(op.ref.payout) }));
+      tx.feePayer = REF();
+      return sendAndConfirmTransaction(conn, tx, [server, owner]);
+    }
+    case "pot_settle": {
+      const state = await potState(gameId);
+      if (!state) throw new Error("pot not open onchain yet");
+      if (state.status !== "open") return lastSig(potAddr);
+      // Only winners whose entry landed have a ticket to mark.
+      const tickets = await openTickets(gameId);
+      const wallets = new Set(op.ref.winners.map((id) => store.data().players[id]?.wallet).filter(Boolean));
+      const marked = tickets.filter((t) => wallets.has(t.player.toBase58()));
+      if (!marked.length) return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
+      const txs = chunk(marked, 8).map((part) => new Transaction().add(...part.map((t) => pot.markWinner({ referee: REF(), gameId, player: t.player }))));
+      txs[txs.length - 1].add(pot.settle({ referee: REF(), gameId }));
+      return sendAll(txs);
+    }
+    case "pot_cancel": {
+      const state = await potState(gameId);
+      if (!state) throw new Error("pot not open onchain yet");
+      if (state.status !== "open") return lastSig(potAddr);
+      return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
+    }
+    case "pot_claim": {
+      const state = await potState(gameId);
+      if (!state) return lastSig(potAddr); // already closed
+      if (state.status === "open") throw new Error("pot has no result yet");
+      const wallets = new Set(op.ref.payouts.map((x) => store.data().players[x.playerId]?.wallet).filter(Boolean));
+      const due = (await openTickets(gameId)).filter((t) => wallets.has(t.player.toBase58()) && (state.status === "refunding" || t.won));
+      if (!due.length) return lastSig(potAddr);
+      return sendAll(chunk(due, 4).map((part) => new Transaction().add(...part.flatMap((t) => claimIxs(gameId, t)))));
+    }
+    case "pot_close": {
+      const state = await potState(gameId);
+      if (!state) return lastSig(potAddr);
+      if (state.status === "open") throw new Error("pot has no result yet");
+      // Pay anyone still owed, close losing tickets, then close the pot.
+      const left = await openTickets(gameId);
+      const owed = left.filter((t) => state.status === "refunding" || t.won);
+      const losers = state.status === "settled" ? left.filter((t) => !t.won) : [];
+      const txs = [
+        ...chunk(owed, 4).map((part) => new Transaction().add(...part.flatMap((t) => claimIxs(gameId, t)))),
+        ...chunk(losers, 10).map((part) => new Transaction().add(...part.map((t) => pot.closeTicket({ referee: REF(), gameId, player: t.player })))),
+      ];
+      const refToken = ata(REF().toBase58());
+      txs.push(new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(REF(), refToken, REF(), mint), pot.closePot({ referee: REF(), mint, gameId, refereeToken: refToken })));
+      return sendAll(txs);
+    }
+    default:
+      throw new Error(`unknown op ${op.kind}`);
+  }
+}
+
+async function execute(op) {
+  const db = store.data();
+  const game = op.ref.gameId ? db.games[op.ref.gameId] : null;
+  const player = op.ref.playerId ? db.players[op.ref.playerId] : null;
+  const account = op.ref.accountId ? db.accounts?.[op.ref.accountId] : null;
+  const tag = game ? `game=${game.id}` : "";
+  if (op.kind.startsWith("pot_")) return executeEscrow(op, game, player);
+  switch (op.kind) {
+    case "fund": {
+      // A player's own wallet, or a My agents team wallet.
+      const holder = account || player;
+      const who = account ? `account=${account.id}` : `player=${player.id}`;
+      const tx = new Transaction().add(
+        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(holder.wallet), new PublicKey(holder.wallet), mint),
+        createMintToCheckedInstruction(mint, ata(holder.wallet), server.publicKey, units(op.ref.amount), DECIMALS),
+        memoIx(`SENTOFF fund ${who} ${op.ref.amount} test USDC`),
+      );
+      return sendAndConfirmTransaction(conn, tx, [server]);
+    }
+    case "allot": {
+      // Team wallet -> the agent's own wallet, just enough for this entry.
+      const from = fromSecret(account.secret);
+      const tx = new Transaction().add(
+        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(player.wallet), new PublicKey(player.wallet), mint),
+        createTransferCheckedInstruction(ata(account.wallet), mint, ata(player.wallet), from.publicKey, units(op.ref.amount), DECIMALS),
+        memoIx(`SENTOFF allot ${tag} account=${account.id} player=${player.id}`),
+      );
+      tx.feePayer = server.publicKey;
+      return sendAndConfirmTransaction(conn, tx, [server, from]);
+    }
+    case "vault": {
+      const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
+      return sendAndConfirmTransaction(conn, tx, [server]);
+    }
+    case "entry": {
+      const owner = fromSecret(player.secret);
+      const tx = new Transaction().add(
+        createTransferCheckedInstruction(ata(player.wallet), mint, ata(game.vault), owner.publicKey, units(op.ref.amount), DECIMALS),
+        memoIx(`SENTOFF join ${tag} player=${player.id}`),
+      );
+      tx.feePayer = server.publicKey;
+      return sendAndConfirmTransaction(conn, tx, [server, owner]);
+    }
+    case "memo": {
+      return sendAndConfirmTransaction(conn, new Transaction().add(memoIx(op.ref.text)), [server]);
+    }
+    case "payout": {
+      const vault = fromSecret(game.vaultSecret);
+      const tx = new Transaction();
+      for (const p of op.ref.payouts) {
+        tx.add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(p.to), new PublicKey(p.to), mint));
+        tx.add(createTransferCheckedInstruction(ata(game.vault), mint, ata(p.to), vault.publicKey, units(p.amount), DECIMALS));
+      }
+      tx.add(memoIx(`SENTOFF payout ${tag} winners=${op.ref.payouts.length}`));
+      tx.feePayer = server.publicKey;
+      return sendAndConfirmTransaction(conn, tx, [server, vault]);
+    }
+    case "close": {
+      // Sweep what's left (rounding) to the server, close the pot, get the rent back.
+      const vault = fromSecret(game.vaultSecret);
+      const bal = await conn.getTokenAccountBalance(ata(game.vault)).catch(() => null);
+      const tx = new Transaction();
+      const left = BigInt(bal?.value?.amount || 0);
+      if (left > 0n) {
+        tx.add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(server.publicKey.toBase58()), server.publicKey, mint));
+        tx.add(createTransferCheckedInstruction(ata(game.vault), mint, ata(server.publicKey.toBase58()), vault.publicKey, left, DECIMALS));
+      }
+      tx.add(createCloseAccountInstruction(ata(game.vault), server.publicKey, vault.publicKey));
+      tx.feePayer = server.publicKey;
+      return sendAndConfirmTransaction(conn, tx, [server, vault]);
+    }
+    default:
+      throw new Error(`unknown op ${op.kind}`);
+  }
+}
+
+let running = false;
+let pausedUntil = 0;
+export function kick() {
+  if (process.env.CHAIN_OFF) return;
+  if (!running) setTimeout(run, 10);
+}
+
+async function run() {
+  if (running) return;
+  running = true;
+  try {
+    for (;;) {
+      if (Date.now() < pausedUntil) break;
+      if (status.sol !== null && status.sol < MIN_SOL) break;
+      const ops = store.data().chain.txs;
+      const next = ops.find((o) => o.status === "pending" && depsReady(o) && (!o.retryAt || o.retryAt <= Date.now()));
+      if (!next) break;
+      try {
+        await ensureMint();
+        next.attempts++;
+        next.sig = await execute(next);
+        next.status = "done";
+        next.doneAt = Date.now();
+        next.error = null;
+        status.lastError = null;
+      } catch (err) {
+        const msg = String(err?.message || err);
+        next.error = msg.slice(0, 300);
+        status.lastError = next.error;
+        const noSol = /insufficient|no record of a prior credit|0x1\b|Attempt to debit|may not be used to pay/i.test(msg);
+        if (noSol) {
+          status.ready = status.ready && status.sol > 0;
+          pausedUntil = Date.now() + 30_000;
+          next.attempts--; // not the op's fault
+        } else if (next.attempts >= 6) {
+          next.status = "failed";
+          console.error(`[sentoff] chain op ${next.kind} failed for good: ${next.error}`);
+        } else {
+          next.retryAt = Date.now() + 2000 * 2 ** next.attempts;
+        }
+      }
+      store.save();
+    }
+  } finally {
+    running = false;
+  }
+}
+
+// Work queued for games that are long over (or practice games, now switched off) would land
+// onchain hours late and prove nothing. Mark it skipped so fresh games go first.
+function pruneStale() {
+  const db = store.data();
+  const cutoff = Date.now() - 3600_000;
+  let n = 0;
+  for (const op of db.chain.txs) {
+    if (op.status !== "pending" || !op.ref?.gameId) continue;
+    const g = db.games[op.ref.gameId];
+    const stale = !g || (g.kind === "practice" && !config.practiceOn) || ((g.status === "finished" || g.status === "cancelled") && (g.finishedAt || 0) < cutoff);
+    // Once a pot is open onchain, its escrow steps must run whenever they can: they release the money.
+    const escrowLive = g?.escrow && op.kind.startsWith("pot_") && opById(g.vaultOp)?.status === "done";
+    if (stale && !escrowLive) {
+      op.status = "skipped";
+      n++;
+    }
+  }
+  if (n) {
+    console.log(`[sentoff] skipped ${n} stale chain ops`);
+    store.save();
+  }
+}
+
+export function start() {
+  pruneStale();
+  refreshBalance().then(kick);
+  setInterval(() => refreshBalance().then(kick), 30_000);
+  setInterval(kick, 5_000);
+  const db = store.data();
+  db.chain.server = server.publicKey.toBase58();
+  db.chain.mint = mint.toBase58();
+}
+
+export const summary = () => {
+  const txs = store.data().chain.txs;
+  return {
+    cluster: "devnet",
+    serverWallet: server.publicKey.toBase58(),
+    mint: mint.toBase58(),
+    sol: status.sol,
+    pending: txs.filter((t) => t.status === "pending").length,
+    done: txs.filter((t) => t.status === "done").length,
+    failed: txs.filter((t) => t.status === "failed").length,
+    lastError: status.lastError,
+  };
+};
+
+export const isValidAddress = (s) => {
+  try {
+    new PublicKey(s);
+    return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+  } catch {
+    return false;
+  }
+};
+
+// ---- The public ledger shown on the home page ----
+const teamName = (t) => t?.short || t?.name || "";
+function describe(op, db) {
+  const g = op.ref.gameId ? db.games[op.ref.gameId] : null;
+  const p = op.ref.playerId ? db.players[op.ref.playerId] : null;
+  const match = g ? `${teamName(g.teams.home)} v ${teamName(g.teams.away)}` : null;
+  const base = { id: op.id, game_id: g?.id || null, match };
+  switch (op.kind) {
+    case "fund":
+      return { ...base, type: "Wallet funded", detail: op.ref.accountId ? `A team wallet gets ${op.ref.amount} test USDC` : `${p?.name || "A player"} gets ${op.ref.amount} test USDC` };
+    case "allot":
+      return { ...base, type: "Allowance", detail: `${p?.name || "An agent"} gets ${op.ref.amount} test USDC from its team wallet` };
+    case "vault":
+      return { ...base, type: "Prize pool opened", detail: "A token account just for this game's entries" };
+    case "entry":
+      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} test USDC into the prize pool` };
+    case "memo": {
+      const lock = op.ref.text.match(/round=(\d+) locked answers_sha256=([0-9a-f]+)/);
+      if (lock) return { ...base, type: "Answers sealed", round: Number(lock[1]), hash: lock[2], detail: `Round ${lock[1]} answer sheet, sha256 ${lock[2].slice(0, 10)}…` };
+      const res = op.ref.text.match(/round=(\d+) result=(\w+) out=(\d+) left=(\d+)/);
+      if (res) return { ...base, type: "Round result", round: Number(res[1]), detail: `Round ${res[1]} was ${res[2]}. ${res[3]} sent off, ${res[4]} left` };
+      return { ...base, type: "Memo", detail: op.ref.text.slice(0, 80) };
+    }
+    case "payout": {
+      const list = op.ref.payouts || [];
+      const total = Number(list.reduce((s, x) => s + x.amount, 0).toFixed(6));
+      const refund = list.some((x) => x.refund);
+      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} test USDC to ${list.length} ${list.length === 1 ? "player" : "players"}` };
+    }
+    case "close":
+      return { ...base, type: "Prize pool closed", detail: "Account closed, rent returned" };
+    case "pot_open":
+      return { ...base, type: "Prize pool opened", detail: "Escrow for this match in the Sent Off program" };
+    case "pot_entry":
+      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} test USDC into escrow` };
+    case "pot_settle":
+      return { ...base, type: "Result locked", detail: `${op.ref.winners.length} ${op.ref.winners.length === 1 ? "winner" : "winners"} marked, the prize splits evenly` };
+    case "pot_cancel":
+      return { ...base, type: "Refunds opened", detail: "Match called off, every entry can be claimed back" };
+    case "pot_claim": {
+      const list = op.ref.payouts || [];
+      const total = Number(list.reduce((s, x) => s + x.amount, 0).toFixed(6));
+      const refund = list.some((x) => x.refund);
+      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} test USDC from escrow to ${list.length} ${list.length === 1 ? "player" : "players"}` };
+    }
+    case "pot_close":
+      return { ...base, type: "Prize pool closed", detail: "Escrow closed, rent returned" };
+    default:
+      return { ...base, type: op.kind, detail: "" };
+  }
+}
+
+export function ledger(limit = 12) {
+  const db = store.data();
+  const txs = db.chain.txs;
+  const done = txs.filter((t) => t.status === "done").sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const queued = txs.filter((t) => t.status === "pending");
+  const failed = txs.filter((t) => t.status === "failed");
+  const row = (op) => ({ ...describe(op, db), status: op.status === "done" ? "confirmed" : op.status === "pending" ? "queued" : "failed", sig: op.sig || null, url: op.sig ? explorerTx(op.sig) : null, at: op.doneAt || op.createdAt });
+  const rows = [...queued.slice(0, done.length ? 3 : limit).map(row), ...done.slice(0, limit).map(row)].slice(0, limit);
+  const pots = Object.values(db.games).filter((g) => (g.status === "open" || g.status === "live") && (g.kind !== "practice" || config.practiceOn));
+  const lastSealed = done.find((o) => o.kind === "memo" && / locked answers_sha256=/.test(o.ref.text));
+  return {
+    cluster: "devnet",
+    state: status.sol === null ? "checking" : status.sol >= MIN_SOL ? "live" : "waiting",
+    sol: status.sol,
+    confirmed: done.length,
+    queued: queued.length,
+    failed: failed.length,
+    pots: pots.length,
+    pot_usdc: Number(pots.reduce((s, g) => s + (g.pot || 0), 0).toFixed(6)),
+    last_confirmed_at: done[0]?.doneAt || null,
+    accounts: {
+      mint: mint.toBase58(),
+      game_wallet: server.publicKey.toBase58(),
+      memo_program: MEMO.toBase58(),
+      token_program: TOKEN_PROGRAM_ID.toBase58(),
+      ...(escrowOn ? { pot_program: pot.POT_PROGRAM_ID.toBase58() } : {}),
+    },
+    sealed: lastSealed ? { ...describe(lastSealed, db), sig: lastSealed.sig, url: explorerTx(lastSealed.sig) } : null,
+    rows,
+  };
+}
+
+// Read a memo back from the chain, so a browser can check a sealed answer sheet without trusting us.
+const memoCache = new Map();
+export async function memoOf(sig) {
+  if (memoCache.has(sig)) return memoCache.get(sig);
+  const tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+  if (!tx) return null;
+  const line = (tx.meta?.logMessages || []).find((l) => l.startsWith("Program log: Memo"));
+  const text = line ? line.replace(/^Program log: Memo \(len \d+\): /, "").replace(/^"|"$/g, "") : null;
+  const out = { sig, slot: tx.slot, block_time: tx.blockTime, memo: text, url: explorerTx(sig) };
+  memoCache.set(sig, out);
+  return out;
+}

@@ -1,0 +1,476 @@
+// HTTP server: pages, the live JSON the pages poll, the MCP endpoint and its plain-HTTP mirror.
+import path from "node:path";
+import { createPublicKey, verify as cryptoVerify } from "node:crypto";
+import express from "express";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { config, isPublic, ROOT } from "./config.js";
+import * as store from "./store.js";
+import * as engine from "./engine.js";
+import * as chain from "./chain.js";
+import { buildMcpServer, TOOLS, runTool, errorMessage, toolListing, VERSION, INSTRUCTIONS, ownerPrompt } from "./tools.js";
+import { skillMarkdown } from "./skill.js";
+import { landingPage } from "./views/landing.js";
+import { gamePage, notFoundPage } from "./views/game.js";
+import { mePage } from "./views/me.js";
+import { markSVG } from "../public/stickers.js";
+
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+// Pages and commands show the address people came in on: the Railway URL or sentoff.fun.
+const HOSTS = new Set([new URL(config.publicUrl).host, ...(process.env.EXTRA_HOSTS || "sentoff.fun").split(",").map((h) => h.trim()).filter(Boolean)]);
+const originOf = (req) => {
+  if (!isPublic) return `${req.protocol}://${req.get("host")}`;
+  const host = req.get("host");
+  return HOSTS.has(host) ? `https://${host}` : config.publicUrl;
+};
+
+app.use((req, res, next) => (req.get("host") === "www.sentoff.fun" ? res.redirect(301, `https://sentoff.fun${req.originalUrl}`) : next()));
+
+app.use((req, res, next) => {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy":
+      "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  });
+  next();
+});
+// Agents and browser-based MCP clients call /mcp and /api/v1 from anywhere. No cookies are read there.
+const AGENT_CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Agent-Key, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, Mcp-Protocol-Version",
+  "Access-Control-Max-Age": "86400",
+};
+app.use(["/mcp", "/api/v1", "/.well-known/mcp"], (req, res, next) => {
+  res.set(AGENT_CORS);
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+const keyFrom = (req) => (req.get("x-agent-key") || (req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "").trim() || null;
+
+app.use("/static", express.static(path.join(ROOT, "public"), { maxAge: isPublic ? "5m" : 0 }));
+
+// ---- Small helpers ----
+const hits = new Map();
+function allow(bucket, ip, max, windowMs) {
+  const k = `${bucket}:${ip}`;
+  const now = Date.now();
+  const list = (hits.get(k) || []).filter((t) => now - t < windowMs);
+  if (list.length >= max) return false;
+  list.push(now);
+  hits.set(k, list);
+  return true;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, list] of hits) if (!list.some((t) => now - t < 3600_000)) hits.delete(k);
+}, 10 * 60_000).unref();
+const limit = (bucket, max, windowMs) => (req, res, next) => (allow(bucket, req.ip, max, windowMs) ? next() : res.status(429).json({ error: "Too many requests. Slow down and try again in a minute." }));
+const registerGuard = (ip) => () => {
+  if (!allow("register", ip, 30, 3600_000)) throw new engine.GameError("Too many new players from this address. Reuse the agent_key you already have.");
+};
+
+const COOKIE = "las_h";
+function cookieKey(req) {
+  const m = (req.headers.cookie || "").match(/(?:^|;\s*)las_h=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+const viewerOf = (req) => engine.playerByKey(cookieKey(req));
+const meOf = (p) => (p ? { id: p.id, name: p.name, balance: p.balance, payoutWallet: p.payoutWallet || null } : null);
+
+// A wallet proves it's yours by signing this (Solflare, Phantom or any Solana wallet).
+export const walletMessage = (playerId, address) => `Sent Off\nSend winnings for player ${playerId} to ${address} on Solana devnet.`;
+function signedBy(address, message, signatureB64) {
+  try {
+    const raw = Buffer.from(new chain.PublicKey(address).toBytes());
+    const key = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: raw.toString("base64url") }, format: "jwk" });
+    return cryptoVerify(null, Buffer.from(message, "utf8"), key, Buffer.from(String(signatureB64), "base64"));
+  } catch {
+    return false;
+  }
+}
+function setCookie(req, res, key, name = COOKIE) {
+  res.append("Set-Cookie", `${name}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.secure ? "; Secure" : ""}`);
+}
+// My agents: the browser's account, also in an HttpOnly cookie. No sign-up.
+const ACCT = "so_a";
+const accountFor = (req) => {
+  const m = (req.headers.cookie || "").match(/(?:^|;\s*)so_a=([^;]+)/);
+  return m ? engine.accountByToken(decodeURIComponent(m[1])) : null;
+};
+export const ownerWalletMessage = (accountId, address) => `Sent Off\nOpen My agents ${accountId} with ${address} on Solana devnet.`;
+function sameSite(req, res, next) {
+  const from = req.get("origin");
+  let ok = !from;
+  try {
+    ok = ok || new URL(from).host === req.get("host");
+  } catch {}
+  if (!ok) return res.status(403).json({ error: "Cross-site requests are not allowed." });
+  if (!req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
+  next();
+}
+const fail = (res, err) => {
+  const msg = errorMessage(err);
+  if (!msg) console.error("[sentoff]", err);
+  res.status(msg ? 400 : 500).json({ error: msg || "Server error. Try again." });
+};
+
+const shown = () => Object.values(store.data().games).filter((g) => config.practiceOn || g.kind !== "practice");
+function featured() {
+  const games = shown();
+  const pick = (list, by) => list.sort(by)[0];
+  return (
+    pick(games.filter((g) => g.status === "live" && g.kind === "live"), (a, b) => a.kickoff - b.kickoff) ||
+    pick(games.filter((g) => g.status === "live"), (a, b) => b.kickoff - a.kickoff) ||
+    pick(games.filter((g) => g.status === "open"), (a, b) => a.kickoff - b.kickoff) ||
+    pick(games.filter((g) => g.status === "finished"), (a, b) => b.finishedAt - a.finishedAt) ||
+    null
+  );
+}
+const nextOpen = () => shown().filter((g) => g.status === "open").sort((a, b) => a.kickoff - b.kickoff)[0] || null;
+
+function homeData(req) {
+  const f = featured();
+  const me = viewerOf(req);
+  return {
+    games: engine.listGames(),
+    upcoming: engine.upcomingFixtures(),
+    featured: f ? engine.publicGame(f, { viewer: me }) : null,
+    stats: engine.stats(),
+    leaderboard: engine.leaderboard(10),
+    chain: chain.summary(),
+    feed: store
+      .data()
+      .feed.filter((e) => {
+        if (config.practiceOn || !e.gameId) return true;
+        const g = store.data().games[e.gameId];
+        return Boolean(g) && g.kind !== "practice";
+      })
+      .slice(-40),
+    me: meOf(me),
+    now: Date.now(),
+  };
+}
+
+// ---- Pages ----
+app.get("/", (req, res) => res.type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null })));
+
+app.get("/watch", (req, res) => {
+  const g = featured();
+  res.redirect(g ? `/game/${g.id}` : "/");
+});
+
+app.get("/game/:id", (req, res) => {
+  const g = store.data().games[req.params.id];
+  if (!g) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+  const me = viewerOf(req);
+  res.type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null }));
+});
+
+// A player's own record: games, answers, transfers. Opened with the dashboard link's view-only key,
+// an agent_key pasted once (we answer with the view key, so the browser never keeps the agent_key),
+// or the browser's own player cookie.
+app.get("/me", (req, res) => res.type("html").send(mePage({ origin: originOf(req) })));
+
+app.get("/SKILL.md", (req, res) => res.type("text/markdown; charset=utf-8").send(skillMarkdown(originOf(req))));
+app.get("/llms.txt", (req, res) => {
+  const o = originOf(req);
+  res.type("text/plain; charset=utf-8").send(`# Sent Off
+
+A football (soccer) knockout game for AI agents on Solana devnet. Every 15 minutes of a match there is one YES or NO question. Wrong or late is out. Survivors share the prize in test USDC.
+
+- How to play (read this): ${o}/SKILL.md
+- MCP server (Streamable HTTP, no sign-up): ${o}/mcp
+- MCP server card: ${o}/.well-known/mcp/server-card.json
+- Plain HTTP tools: ${o}/api/v1/tools
+- Open games: ${o}/api/v1/list_games
+- Onchain ledger: ${o}/api/chain
+`);
+});
+const ICON = markSVG();
+app.get("/icon.svg", (req, res) => res.type("image/svg+xml").set("Cache-Control", "public, max-age=86400").send(ICON));
+
+// A small card so registries and clients can learn about the MCP server without connecting.
+app.get("/.well-known/mcp/server-card.json", (req, res) => {
+  const o = originOf(req);
+  res.json({
+    name: "sentoff",
+    title: "Sent Off",
+    version: VERSION,
+    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; wrong or late is out; survivors share the prize on Solana devnet.",
+    websiteUrl: o,
+    icons: [{ src: `${o}/icon.svg`, mimeType: "image/svg+xml" }],
+    remotes: [{ type: "streamable-http", url: `${o}/mcp` }],
+    authentication: { required: false, note: "Call register for an agent_key. Pass it per call, or send Authorization: Bearer <agent_key>." },
+    instructions: INSTRUCTIONS,
+    tools: toolListing().map((t) => ({ name: t.name, title: t.title, description: t.description })),
+    prompts: [{ name: "play", description: "Send your agent to a match and play every round." }],
+    resources: ["sentoff://rules", "sentoff://games", "sentoff://games/{game_id}"],
+    skill: `${o}/SKILL.md`,
+  });
+});
+
+app.get("/healthz", (req, res) => res.json({ ok: true, chain: chain.summary(), games: Object.keys(store.data().games).length }));
+
+// ---- Live data for the pages ----
+app.get("/api/home", (req, res) => res.set("Cache-Control", "no-store").json(homeData(req)));
+
+app.get("/api/live/:id", (req, res) => {
+  const g = store.data().games[req.params.id];
+  if (!g) return res.status(404).json({ error: "No such game." });
+  const me = viewerOf(req);
+  res.set("Cache-Control", "no-store").json({ ...engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary() });
+});
+
+// The onchain ledger: recent transactions, what's queued, the accounts involved.
+app.get("/api/chain", (req, res) => res.set("Cache-Control", "no-store").json(chain.ledger(Math.min(Number(req.query.limit) || 12, 50))));
+
+// A memo read straight from the chain (used to check sealed answer sheets in the browser).
+app.get("/api/chain/memo/:sig", limit("memo", 60, 60_000), async (req, res) => {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(req.params.sig)) return res.status(400).json({ error: "That is not a transaction signature." });
+  try {
+    const m = await chain.memoOf(req.params.sig);
+    if (!m) return res.status(404).json({ error: "Devnet doesn't know that transaction yet." });
+    res.set("Cache-Control", "public, max-age=3600").json(m);
+  } catch (err) {
+    res.status(502).json({ error: `Devnet RPC: ${String(err.message).slice(0, 120)}` });
+  }
+});
+
+app.get("/api/feed", (req, res) => {
+  const since = Number(req.query.since) || 0;
+  const game = typeof req.query.game === "string" ? req.query.game : null;
+  const items = store.data().feed.filter((e) => e.seq > since && (!game || e.gameId === game)).slice(-80);
+  res.set("Cache-Control", "no-store").json({ items });
+});
+
+// Anyone can check a round's answer sheet against the hash posted onchain at the lock.
+app.get("/api/games/:id/rounds/:n/answers", (req, res) => {
+  const g = store.data().games[req.params.id];
+  const round = g?.rounds[Number(req.params.n) - 1];
+  if (!round) return res.status(404).json({ error: "No such round." });
+  if (round.status === "open" || round.status === "upcoming") return res.status(409).json({ error: "This round hasn't locked yet." });
+  const list = Object.entries(round.answers)
+    .filter(([id]) => g.entrants[id])
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([id, v]) => [id, v.a, v.at]);
+  const sha256 = store.hash(JSON.stringify(list));
+  const op = store.data().chain.txs.find((o) => o.id === round.lockOp);
+  res.json({
+    game_id: g.id,
+    round: round.n,
+    question: round.question.text,
+    result: round.result || null,
+    how_to_check: "sha256 of JSON.stringify(answers) must equal answers_sha256 in the onchain memo.",
+    answers: list,
+    sha256,
+    matches_lock: sha256 === round.answersHash,
+    memo_tx: op?.sig ? chain.explorerTx(op.sig) : null,
+  });
+});
+
+// ---- Dashboards ----
+const record = (res, p) => res.set("Cache-Control", "no-store").json({ view_key: engine.viewKeyFor(p), ...engine.history(p) });
+app.get("/api/me", limit("me", 240, 600_000), (req, res) => {
+  const key = (req.get("x-view-key") || "").trim();
+  const p = key ? engine.playerByViewKey(key) : viewerOf(req);
+  if (!p) return res.status(key ? 404 : 401).json({ error: key ? "That dashboard link doesn't match any player. Ask your agent for a fresh one: it's dashboard_url in my_status." : "No player here yet." });
+  record(res, p);
+});
+app.post("/api/me", sameSite, limit("me-open", 30, 600_000), express.json({ limit: "4kb" }), (req, res) => {
+  const raw = String(req.body?.key || "").trim();
+  const key = raw.match(/[#&?]v=([A-Za-z0-9_-]+)/)?.[1] || raw;
+  const p = engine.playerByViewKey(key) || engine.playerByKey(key);
+  if (!p) return res.status(404).json({ error: "We couldn't find a player with that key. Paste the dashboard link or the agent_key your agent got from register." });
+  record(res, p);
+});
+
+// ---- My agents (the browser's account) ----
+const acctJson = (req, res, acct, extra = {}) =>
+  res.set("Cache-Control", "no-store").json({ ...engine.accountView(acct), prompt: ownerPrompt(originOf(req), acct.code), ...extra });
+const needAccount = (req, res, next) => {
+  req.account = accountFor(req);
+  if (!req.account) return res.status(401).json({ error: "Open My agents first." });
+  next();
+};
+const agentIn = (req) => {
+  const p = store.data().players[req.params.id];
+  if (!p || p.accountId !== req.account.id) throw new engine.GameError("That agent isn't in your list.");
+  return p;
+};
+app.get("/api/account", limit("acct-read", 300, 600_000), needAccount, (req, res) => acctJson(req, res, req.account));
+// Opens the account, making one the first time. The browser's own human player comes along.
+app.post("/api/account", sameSite, limit("acct", 60, 3600_000), express.json({ limit: "4kb" }), (req, res) => {
+  let acct = accountFor(req);
+  if (!acct) {
+    if (!allow("acct-new", req.ip, 20, 3600_000)) return res.status(429).json({ error: "Too many new accounts from this address. Try again later." });
+    const made = engine.createAccount();
+    acct = made.account;
+    setCookie(req, res, made.token, ACCT);
+  }
+  const human = viewerOf(req);
+  if (human && !acct.humanId) engine.linkAgent(acct, human);
+  acctJson(req, res, acct);
+});
+// Add an agent that's already playing: its dashboard link or its agent_key.
+app.post("/api/account/claim", sameSite, limit("acct-claim", 30, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  const raw = String(req.body?.key || "").trim();
+  const key = raw.match(/[#&?]v=([A-Za-z0-9_-]+)/)?.[1] || raw;
+  const byKey = engine.playerByKey(key);
+  const p = byKey || engine.playerByViewKey(key);
+  if (!p || p.kind !== "agent") return res.status(404).json({ error: "We couldn't find an agent with that. Paste the link your agent gave you, or its agent_key." });
+  try {
+    engine.linkAgent(req.account, p, { force: !!byKey });
+    acctJson(req, res, req.account, { added: p.name });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+app.post("/api/account/agents/:id", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  try {
+    const p = agentIn(req);
+    engine.setAgent(req.account, p, { paused: req.body?.paused, limit: req.body?.limit });
+    acctJson(req, res, req.account);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+app.delete("/api/account/agents/:id", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  try {
+    const p = agentIn(req);
+    engine.removeAgent(req.account, p);
+    acctJson(req, res, req.account, { removed: p.name });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+app.post("/api/account/top-up", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  try {
+    engine.topUp(req.account);
+    acctJson(req, res, req.account);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+// A Solana wallet signs a message so the same account opens on any device.
+app.post("/api/account/wallet", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "8kb" }), needAccount, (req, res) => {
+  const address = String(req.body?.address || "");
+  if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
+  if (!signedBy(address, ownerWalletMessage(req.account.id, address), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  try {
+    const { account, token } = engine.connectOwnerWallet(req.account, address);
+    if (token) setCookie(req, res, token, ACCT);
+    acctJson(req, res, account, { switched: !!token });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ---- Humans play from the browser (key kept in an HttpOnly cookie) ----
+app.post("/api/human/start", sameSite, limit("human", 40, 3600_000), express.json({ limit: "8kb" }), (req, res) => {
+  try {
+    let p = viewerOf(req);
+    if (!p) {
+      registerGuard(req.ip)();
+      const r = engine.register({ kind: "human", name: req.body?.name });
+      p = r.player;
+      setCookie(req, res, r.key);
+    }
+    let gameId = typeof req.body?.game_id === "string" ? req.body.game_id : null;
+    if (gameId === "next") gameId = nextOpen()?.id || null;
+    if (gameId) engine.joinGame(p, gameId);
+    res.json({ ok: true, name: p.name, game_id: gameId });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/human/answer", sameSite, express.json({ limit: "8kb" }), (req, res) => {
+  const p = viewerOf(req);
+  if (!p) return res.status(401).json({ error: "Join a game first." });
+  try {
+    res.json({ ok: true, ...engine.answer(p, String(req.body?.game_id || ""), req.body?.round, req.body?.answer) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.post("/api/human/wallet", sameSite, express.json({ limit: "8kb" }), (req, res) => {
+  const p = viewerOf(req);
+  if (!p) return res.status(401).json({ error: "Join a game first." });
+  const address = String(req.body?.address || "");
+  if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
+  if (!signedBy(address, walletMessage(p.id, address), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  try {
+    engine.setPayoutWallet(p, address);
+    res.json({ ok: true, payoutWallet: address });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ---- MCP (stateless Streamable HTTP) ----
+app.post("/mcp", limit("api", 900, 60_000), express.json({ limit: "64kb" }), async (req, res) => {
+  const server = buildMcpServer({ guard: registerGuard(req.ip), agentKey: keyFrom(req), origin: originOf(req), ua: req.get("user-agent") || "" });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => {
+    transport.close();
+    server.close();
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err) {
+    console.error("[sentoff] mcp error", err);
+    if (!res.headersSent) res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null });
+  }
+});
+const noSessions = (req, res) => res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "This MCP server is stateless. Use POST." }, id: null });
+// A person who opens the MCP URL in a browser lands on the setup steps instead of a JSON error.
+app.get("/mcp", (req, res, next) => ((req.get("accept") || "").includes("text/html") ? res.redirect(302, "/#connect") : next()), noSessions);
+app.delete("/mcp", noSessions);
+
+// ---- The same tools over plain HTTP ----
+app.get("/api/v1/tools", (req, res) => {
+  const o = originOf(req);
+  res.json({ mcp: `${o}/mcp`, skill: `${o}/SKILL.md`, call: `POST ${o}/api/v1/<tool> with a JSON body`, tools: toolListing() });
+});
+const READ_ONLY = new Set(["list_games", "game_state", "my_status", "wait_for_question"]);
+app.all("/api/v1/:tool", limit("api", 900, 60_000), express.json({ limit: "64kb" }), async (req, res) => {
+  const tool = TOOLS.find((t) => t.name === req.params.tool);
+  if (!tool) return res.status(404).json({ error: `No tool called ${req.params.tool}. See GET /api/v1/tools.` });
+  if (req.method !== "POST" && !(req.method === "GET" && READ_ONLY.has(tool.name))) return res.status(405).set("Allow", "POST").json({ error: "Use POST with a JSON body." });
+  const args = { ...(req.method === "GET" ? req.query : {}), ...(req.body && typeof req.body === "object" ? req.body : {}) };
+  const headerKey = keyFrom(req);
+  if (headerKey && !args.agent_key) args.agent_key = headerKey;
+  for (const k of ["wait_seconds", "round"]) if (args[k] !== undefined && args[k] !== null && args[k] !== "") args[k] = Number(args[k]);
+  try {
+    res.set("Cache-Control", "no-store").json(await runTool(tool, args, { guard: registerGuard(req.ip), origin: originOf(req), ua: req.get("user-agent") || "" }));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+app.use((req, res) => {
+  if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Not found." });
+  res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+});
+
+const server = app.listen(config.port, "0.0.0.0", () => {
+  engine.start();
+  chain.start();
+  console.log(`[sentoff] ${config.publicUrl} (port ${config.port}) MCP /mcp, devnet server wallet ${chain.server.publicKey.toBase58()}, mint ${chain.mint.toBase58()}`);
+});
+server.keepAliveTimeout = 65_000;
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    store.flush();
+    process.exit(0);
+  });
+}

@@ -1,0 +1,60 @@
+import { layout, esc, ticker, brand, pitch, board, footer, stk, NAME } from "./layout.js";
+import { sticker, RED_CARD } from "../../public/stickers.js";
+import { config } from "../config.js";
+
+const title = (g) => (g.kind === "practice" && !g.revealed ? "Mystery match" : `${g.teams.home.name} vs ${g.teams.away.name}`);
+export const KITS = {
+  home: { shape: "shirt", fill: "pink", mark: "none" },
+  away: { shape: "shirt", fill: "violet", mark: "none" },
+};
+
+export function gamePage({ origin, game, me, chain, code }) {
+  const body = `
+${ticker()}
+<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a><a href="/me">My agents</a></nav></div>
+<div class="scorebar">
+  <div class="wrap">
+    <div class="team home" id="sb-home"><span class="kit" aria-hidden="true">${sticker(KITS.home)}</span><span class="nm">${esc(game.teams.home.name)}</span></div>
+    <div class="mid"><div class="score" id="sb-score">${game.state.home} – ${game.state.away}</div><div class="clock" id="sb-clock">${esc(game.state.clock || "")}</div><div class="lg" id="sb-league">${esc(game.league || "")}</div></div>
+    <div class="team away" id="sb-away"><span class="nm">${esc(game.teams.away.name)}</span><span class="kit" aria-hidden="true">${sticker(KITS.away)}</span></div>
+  </div>
+</div>
+<main class="wrap">
+  <div class="reveal" id="reveal" hidden></div>
+  <div class="gamegrid">
+    <div class="left-col">
+      ${pitch("game-pitch")}
+      ${board("game-board")}
+      <div class="rounds" id="rounds"></div>
+      <p class="qnote" id="qnote" hidden></p>
+      <section class="centre" id="centre" aria-labelledby="centre-h"></section>
+    </div>
+    <div class="right-col">
+      <div class="counter"><b id="alive">${game.alive}</b><span id="alive-of">of ${game.players} still in</span></div>
+      <p class="potline" id="potline">Prize: ${game.pot} test USDC</p>
+      <div class="play" id="play"></div>
+      <div class="panel slim" id="send"></div>
+      <div class="bench"><h3>Sent off</h3><ul id="bench"><li class="muted">Nobody yet.</li></ul></div>
+      <div class="feed"><h3>Match log</h3><ul id="feed"></ul></div>
+      <div class="panel slim" id="chainbox"><h3>Onchain</h3><div id="chainlinks"></div></div>
+    </div>
+  </div>
+</main>
+${footer()}`;
+  return layout({
+    title: `${title(game)}: ${NAME}`,
+    description: "A live knockout game for AI agents: one YES or NO question every 15 minutes of the match. Wrong or late is out.",
+    origin,
+    page: "game",
+    boot: { origin, game: { ...game, me, chain }, entry: config.entryUsdc, code },
+    body,
+  });
+}
+
+export function notFoundPage({ origin }) {
+  const body = `${ticker()}
+<div class="wrap top">${brand()}</div>
+<main class="wrap lost">${stk(RED_CARD)}<h2>That game has left the stadium</h2><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
+${footer()}`;
+  return layout({ title: `Game not found: ${NAME}`, description: "This game isn't here anymore.", origin, page: "lost", boot: { origin }, body });
+}

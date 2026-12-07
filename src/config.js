@@ -1,0 +1,55 @@
+// Settings. Everything can be overridden in .env (loaded here, no dependency).
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const envFile = path.join(ROOT, ".env");
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, "utf8").split("\n")) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+}
+
+const num = (v, d) => (v === undefined || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
+const port = num(process.env.PORT, 8796);
+
+export const config = {
+  port,
+  publicUrl: (process.env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ""),
+  dataFile: process.env.DATA_FILE || path.join(ROOT, "data", "las.json"),
+  keysDir: process.env.KEYS_DIR || path.join(ROOT, "data", "keys"),
+
+  // Solana devnet RPC. A dedicated devnet RPC avoids public rate limits.
+  rpcUrl: process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com",
+  cluster: "devnet",
+  // POT_PROGRAM=on: new games keep entries in the sentoff_pot escrow program (sentoff_pot/)
+  // instead of a pot wallet the server holds. Turn on once the program is deployed.
+  potProgram: process.env.POT_PROGRAM === "on",
+  entryUsdc: num(process.env.ENTRY_USDC, 1),
+  starterUsdc: num(process.env.STARTER_USDC, 10),
+  // My agents: each agent's default games per 24 hours, and the most an owner can set.
+  dailyGames: num(process.env.DAILY_GAMES, 5),
+  maxDailyGames: num(process.env.MAX_DAILY_GAMES, 20),
+
+  // Leagues we open live games for (ESPN slugs).
+  // Only Europe's six biggest competitions, even if LIVE_LEAGUES lists more.
+  liveLeagues: (process.env.LIVE_LEAGUES || "eng.1,uefa.champions,esp.1,ita.1,ger.1,fra.1").split(",").map((s) => s.trim()).filter((s) => ["eng.1", "uefa.champions", "esp.1", "ita.1", "ger.1", "fra.1"].includes(s)),
+  liveOpenHours: num(process.env.LIVE_OPEN_HOURS, 48), // games open this long before kickoff
+  livePollSeconds: num(process.env.LIVE_POLL_SECONDS, 15),
+
+  // Practice games: a real past match replayed fast, names hidden until full time.
+  // Off unless PRACTICE=on: the public site only runs games on real matches.
+  practiceOn: process.env.PRACTICE === "on",
+  practiceEveryMinutes: num(process.env.PRACTICE_EVERY_MINUTES, 12),
+  practiceOpenMinutes: num(process.env.PRACTICE_OPEN_MINUTES, 12),
+  practiceSecondsPerMinute: num(process.env.PRACTICE_SECONDS_PER_MINUTE, 5),
+  practiceHalftimeSeconds: num(process.env.PRACTICE_HALFTIME_SECONDS, 25),
+
+  houseAgents: num(process.env.HOUSE_AGENTS, 8),
+  maxPlayersPerGame: num(process.env.MAX_PLAYERS_PER_GAME, 1000),
+};
+
+export const isPublic = !config.publicUrl.startsWith("http://localhost");
