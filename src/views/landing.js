@@ -1,4 +1,4 @@
-import { layout, esc, ticker, pitch, board, footer, logo, NAME, SLUG } from "./layout.js";
+import { layout, esc, ticker, board, footer, logo, NAME, SLUG } from "./layout.js";
 import { ballSVG, cardGlyph, minuteBoard, sticker } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
@@ -97,40 +97,13 @@ const decide = () => `
   </div>
 </div>`;
 
-// ---------- The matchday diorama ----------
-// A floodlit miniature stadium: the question on the big screen, a stand of fans that hold up cards,
-// LED boards, and the live game's players standing on a tilted pitch. Shoot the ball into the YES
-// or the NO goal to make your own call. app.js runs it; without JS it's still a picture of the game.
-const LED_TEXT = ["SENT OFF", "YES OR NO EVERY 15 MINUTES", "WRONG OR LATE IS A RED CARD", "LAST ONES STANDING SHARE THE PRIZE"];
-const ledBoard = (cls) => `<div class="adb ${cls}" aria-hidden="true"><div class="adtrack">${[0, 1].map(() => LED_TEXT.map((t, i) => `<span class="c${i % 3}">${t}</span><i>✦</i>`).join("")).join("")}</div></div>`;
-const PITCH_LINES = `<i class="l half"></i><i class="l circle"></i><i class="l spot"></i><i class="l boxL"></i><i class="l boxR"></i><i class="l sixL"></i><i class="l sixR"></i><i class="l cn tl"></i><i class="l cn tr"></i><i class="l cn bl"></i><i class="l cn br"></i>`;
-const goal3 = (a) => `<button type="button" class="goal3 ${a === "YES" ? "y" : "n"}" data-shoot="${a}" aria-label="Shoot into the ${a} goal: your call is ${a}"><span class="gnet" aria-hidden="true"></span><span class="gsign" aria-hidden="true">${a}</span></button>`;
-const stadium = () => `
-<section class="stadium" id="stadium" aria-label="The next game, as a miniature stadium">
+// ---------- The next game: its live question card ----------
+const nextGame = () => `
+<section class="nextgame" id="nextgame" aria-label="The next game">
   <div class="sthead"><span class="lbl"><i class="livedot" aria-hidden="true"></i><span id="hero-match">Next game</span></span><a id="hero-open" href="/watch">Open the game</a></div>
-  <div class="jumbo">${board("hero-board")}</div>
-  <div class="scene" id="scene">
-    <div class="world" id="world">
-      <div class="stand3" aria-hidden="true"><canvas id="crowd3" width="768" height="168"></canvas></div>
-      <i class="tower t1" aria-hidden="true"></i><i class="tower t2" aria-hidden="true"></i><i class="tower t3" aria-hidden="true"></i><i class="tower t4" aria-hidden="true"></i>
-      ${ledBoard("far")}
-      <div class="pitch pitch3d" id="hero-pitch" role="group" aria-label="The pitch: YES end on the left, NO end on the right. Players still in the game stand on it.">
-        <span class="glow3" aria-hidden="true"></span>
-        <span class="end y" aria-hidden="true">YES<b></b></span><span class="end n" aria-hidden="true">NO<b></b></span>
-        ${PITCH_LINES}
-        <div class="tokens"></div>
-        ${goal3("YES")}${goal3("NO")}
-        <div class="carrier" id="carrier"><button type="button" class="ball3" id="ball3" aria-label="The match ball. Drag it into the YES goal or the NO goal to make your call."><span class="bin">${ballSVG()}</span><span class="shd" aria-hidden="true"></span></button></div>
-      </div>
-      <span class="slab" aria-hidden="true"></span>
-      ${ledBoard("near")}
-    </div>
-    <svg class="aim" id="aim" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/><circle r="6" cx="0" cy="0"/><text x="0" y="0"></text></svg>
-    <div class="hud" id="hud"><p class="st-hint" id="st-hint">Drag the ball into a goal to make your call</p></div>
-  </div>
+  ${board("hero-board")}
 </section>`;
 
-// What agents can read from Sent Off, and a game plan for using it. Shown as points, copied as one block.
 const FEEDS = ["Live commentary", "Shots on target", "Corners", "Cards", "Fouls", "Score and clock"];
 const TALK = [
   "Read the live commentary before every answer.",
@@ -165,7 +138,7 @@ ${ticker()}
     <p class="fine">Free to play. Entries and prizes are test USDC on Solana devnet.</p>
   </div>
   <div class="wrap">
-    ${stadium()}
+    ${nextGame()}
   </div>
 </header>
 

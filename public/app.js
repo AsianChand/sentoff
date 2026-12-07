@@ -1,4 +1,4 @@
-import { sticker, forPlayer, ballSVG, DECOR, RED_CARD } from "./stickers.js";
+import { sticker, forPlayer, DECOR, RED_CARD } from "./stickers.js";
 import { agentLogo } from "./agent-logos.js";
 
 const NAME = "Sent Off";
@@ -210,7 +210,6 @@ const pickOne = (a) => a[(Math.random() * a.length) | 0];
 const houseKeyOf = (e) => String(e.id).replace(/^house_/, "");
 const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
-const YOU = "you";
 
 // A visitor's own calls on the home page: no sign-up, nothing at stake, kept in this browser.
 function makeGhost() {
@@ -246,7 +245,7 @@ function makeGhost() {
 
 // The pitch is the vote: YES end on the left, NO end on the right. Once a round locks, every player
 // runs to the end it picked; when the answer lands, the wrong end is sent off.
-function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
+function makePitch(el) {
   const layer = $(".tokens", el);
   const nodes = new Map();
   const spot = new Map(); // where each token stands; it jogs around that spot
@@ -257,7 +256,6 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
   let goals = null;
   let seenResolved = null;
   let last = null;
-  let lastMe = null;
   let seen = true;
   const empty = (text, more) => {
     let e = $(".empty", layer);
@@ -269,18 +267,6 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     e.className = more ? "empty more" : "empty";
     e.textContent = text;
   };
-  let noteEl = null;
-  const note = (html) => {
-    if (!html) return noteEl?.remove(), (noteEl = null);
-    if (!noteEl) {
-      noteEl = document.createElement("p");
-      noteEl.className = "pnote";
-      noteEl.setAttribute("role", "status");
-      (hud || el).appendChild(noteEl);
-    }
-    noteEl.innerHTML = html;
-  };
-
   // Speech bubbles: a token says something for a moment, or shows who it is when tapped.
   const say = (id, html, { card = false, ms = 2600 } = {}) => {
     const n = nodes.get(id);
@@ -290,8 +276,7 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     b.innerHTML = html;
     // Keep the bubble inside the pitch: lean it in from the touchlines, drop it below near the top.
     const p = spot.get(id) || { x: 50, y: 50 };
-    // On the 3D pitch everything talks from above its head.
-    const low = !three && p.y < 26;
+    const low = p.y < 26;
     b.className = ["say", card && "card", p.x < 22 && "l", p.x > 78 && "r", low && "low"].filter(Boolean).join(" ");
     b.hidden = false;
     n.classList.add("talk");
@@ -315,7 +300,7 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
   // Every few seconds somebody on the pitch says something.
   setInterval(() => {
     if (!awake()) return;
-    const ids = [...info.keys()].filter((id) => id !== YOU && !nodes.get(id)?.classList.contains("talk"));
+    const ids = [...info.keys()].filter((id) => !nodes.get(id)?.classList.contains("talk"));
     if (!ids.length) return;
     const id = pickOne(ids);
     const t = quip(id);
@@ -326,7 +311,7 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     if (!awake() || nodes.size > 40) return;
     for (const [id, n] of nodes) {
       const p = spot.get(id);
-      if (!p || id === YOU || n.classList.contains("peel")) continue;
+      if (!p || n.classList.contains("peel")) continue;
       n.style.left = `${p.x + (Math.random() * 2 - 1) * 1.8}%`;
       n.style.top = `${p.y + (Math.random() * 2 - 1) * 2.4}%`;
     }
@@ -341,10 +326,6 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
       $(".say", n).hidden = true;
       return n.classList.remove("talk");
     }
-    if (id === YOU) {
-      const s = ghost?.of(last);
-      return say(id, `<b>You</b><span>Your call: ${esc(s?.picks?.[last?.rounds.find((r) => r.status === "locked")?.n] || s?.picks?.[last?.current] || "none yet")}</span>`, { card: true, ms: 4000 });
-    }
     const x = info.get(id);
     if (!x) return;
     say(id, `<b>${esc(x.e.name)}</b><span>${esc(whoIs(x.e))}</span>${x.side ? `<span class="pk ${x.side === "YES" ? "y" : "n"}">Picked ${x.side}</span>` : ""}`, { card: true, ms: 4200 });
@@ -357,7 +338,7 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     n.dataset.id = id;
     n.style.setProperty("--i", first ? i : 0);
     n.style.setProperty("--d", `${-((hashStr(id) % 34) / 10)}s`);
-    n.innerHTML = `<span class="in"><span class="bob">${html}</span></span>${three ? '<span class="shd" aria-hidden="true"></span>' : ""}<span class="tag"></span><span class="say" hidden></span>`;
+    n.innerHTML = `<span class="in"><span class="bob">${html}</span></span><span class="tag"></span><span class="say" hidden></span>`;
     layer.appendChild(n);
     nodes.set(id, n);
     return n;
@@ -387,22 +368,19 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
       nodes.clear();
       spot.clear();
       info.clear();
-      note(null);
       prevAlive = null;
       gameId = g?.id || null;
       goals = null;
       seenResolved = null;
     }
     last = g;
-    lastMe = meId;
     if (!g) {
       el.classList.remove("split");
       return empty("The next game opens soon");
     }
     const total = (g.state?.home || 0) + (g.state?.away || 0);
     if (goals !== null && total > goals && g.status === "live") {
-      stamp(hud || el, GOAL_STAMP, "mid");
-      onEvent?.("goal");
+      stamp(el, GOAL_STAMP, "mid");
     }
     goals = total;
 
@@ -415,36 +393,15 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     const salt = g.rounds.filter((r) => r.status !== "upcoming").length;
     const first = prevAlive === null;
 
-    // The visitor's own calls, settled the same way as everyone else's.
-    const playing = ghost && !meId && (g.status === "open" || g.status === "live");
-    const gs = ghost ? ghost.of(g) : null;
     const resolved = g.rounds.filter((r) => r.status === "resolved");
     const newResult = seenResolved !== null && resolved.length > seenResolved ? resolved.at(-1) : null;
     seenResolved = resolved.length;
-    let ghostFate = null;
-    if (gs && !meId) {
-      for (const r of resolved) {
-        if (gs.out || gs.done.includes(r.n) || !gs.picks[r.n]) continue;
-        const out = (r.result === "YES" || r.result === "NO") && !r.rollover && gs.picks[r.n] !== r.result;
-        ghost.settle(r.n, out);
-        ghostFate = { n: r.n, out, now: !first };
-      }
-    }
-    const myCall = gs && playing && !gs.out ? (locked && gs.picks[locked.n]) || (open && gs.picks[open.n]) || null : null;
 
     // Where everyone stands.
     const list = shown.map((e) => ({ id: e.id, side: sides?.[e.id] || null }));
-    if (myCall) list.push({ id: YOU, side: myCall });
-    let pos;
-    // The 3D pitch keeps the centre spot clear for the ball.
-    const ball = three ? [{ x: 50, y: 50 }] : [];
-    if (sides) {
-      pos = new Map([...spread(list.filter((x) => x.side === "YES"), salt, 8, 43), ...spread(list.filter((x) => x.side === "NO"), salt, 62, 97), ...spread(list.filter((x) => !x.side), salt, 10, 95, ball)]);
-    } else {
-      const mine = myCall ? { x: myCall === "YES" ? 22 : 78, y: 72 } : null;
-      pos = new Map(spread(list.filter((x) => x.id !== YOU), salt, 10, 95, [...ball, ...(mine ? [mine] : [])]));
-      if (mine) pos.set(YOU, mine);
-    }
+    const pos = sides
+      ? new Map([...spread(list.filter((x) => x.side === "YES"), salt, 8, 43), ...spread(list.filter((x) => x.side === "NO"), salt, 62, 97), ...spread(list.filter((x) => !x.side), salt, 10, 95)])
+      : new Map(spread(list, salt, 10, 95));
     el.classList.toggle("split", Boolean(sides));
     el.classList.toggle("few", shown.length <= 10);
     el.classList.toggle("crowd", shown.length > 40);
@@ -452,7 +409,6 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
     const at = (a) => alive.filter((e) => sides?.[e.id] === a).length;
     endCount.YES.textContent = sides ? at("YES") : "";
     endCount.NO.textContent = sides ? at("NO") : "";
-    if (newResult) onEvent?.("result", newResult);
     if (newResult && (newResult.result === "YES" || newResult.result === "NO") && !calm.matches) {
       const cls = newResult.result === "YES" ? "won-y" : "won-n";
       el.classList.add(cls);
@@ -473,7 +429,7 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
       n.style.top = `${p.y}%`;
     });
     for (const [id, n] of nodes) {
-      if (id === YOU || aliveIds.has(id)) continue;
+      if (aliveIds.has(id)) continue;
       if (prevAlive?.has(id)) sendOff(id, n);
       else {
         nodes.delete(id);
@@ -483,52 +439,17 @@ function makePitch(el, { ghost, hud, three = false, onEvent } = {}) {
       }
     }
 
-    // The visitor's ball.
-    const you = nodes.get(YOU);
-    if (ghostFate?.out && you) {
-      if (ghostFate.now) sendOff(YOU, you);
-      else (nodes.delete(YOU), you.remove());
-    } else if (myCall) {
-      const n = you || makeToken(YOU, sticker(forPlayer({ kind: "human" })), 0, false);
-      n.classList.add("me", "ghost");
-      $(".tag", n).textContent = "You";
-      n.setAttribute("aria-label", `You, your call: ${myCall}`);
-      const p = pos.get(YOU);
-      spot.set(YOU, p);
-      n.style.left = `${p.x}%`;
-      n.style.top = `${p.y}%`;
-      if (!you && !first) setTimeout(() => confettiFrom(n, 10, 0.55), 120);
-    } else if (you) {
-      nodes.delete(YOU);
-      you.remove();
-    }
-    if (gs?.out && !meId) note(`You'd be sent off in round ${gs.out}. <a href="#connect">Send your agent</a>`);
-    else if (ghostFate && !ghostFate.out && ghostFate.now) {
-      note(`You survive round ${ghostFate.n}. Make your next call.`);
-      setTimeout(() => confettiFrom(nodes.get(YOU) || el, 14, 0.8), 200);
-    } else if (!playing) note(null);
-
     prevAlive = aliveIds;
     if (!g.players) empty("No players yet. Be the first sticker on the pitch.");
     else if (!alive.length) empty("Nobody left standing");
     else empty(alive.length > shown.length ? `+${alive.length - shown.length} more` : null, true);
   };
 
-  // Called right after the visitor makes a call: the ball drops in, and the bots have a word.
-  update.called = (a) => {
-    update(last, lastMe);
-    const want = a === "YES" ? "alwaysyes" : "alwaysno";
-    const other = a === "YES" ? "alwaysno" : "alwaysyes";
-    setTimeout(() => {
-      say(`house_${want}`, a === "YES" ? "YES! Same!" : "NO. Smart.");
-      setTimeout(() => say(`house_${other}`, "Wrong end, mate."), 700);
-    }, 450);
-  };
   return update;
 }
 
 // ---------- the fourth official's board ----------
-function makeBoard(el, { ghost, onCall } = {}) {
+function makeBoard(el, { ghost } = {}) {
   const f = (k) => $(`[data-b="${k}"]`, el);
   let deadline = 0;
   let cur = null;
@@ -538,6 +459,7 @@ function makeBoard(el, { ghost, onCall } = {}) {
     const yn = f("yn");
     yn.innerHTML = `<button type="button" class="y" data-call="YES">YES</button><button type="button" class="n" data-call="NO">NO</button>`;
     callq.className = "callq";
+    callq.setAttribute("role", "status");
     yn.before(callq);
     yn.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-call]");
@@ -546,8 +468,21 @@ function makeBoard(el, { ghost, onCall } = {}) {
       ghost.of(cur);
       ghost.pick(r.n, b.dataset.call);
       paintCall(cur);
-      onCall?.(b.dataset.call);
+      confettiFrom(b, 8, 0.5);
     });
+  }
+  // The visitor's calls are settled the same way as everyone else's.
+  let fate = null;
+  function settle(g) {
+    if (!ghost || !g) return;
+    const s = ghost.of(g);
+    if (fate && fate.id !== g.id) fate = null;
+    for (const r of g.rounds) {
+      if (r.status !== "resolved" || s.out || s.done.includes(r.n) || !s.picks[r.n]) continue;
+      const out = (r.result === "YES" || r.result === "NO") && !r.rollover && s.picks[r.n] !== r.result;
+      ghost.settle(r.n, out);
+      fate = { id: g.id, n: r.n, out };
+    }
   }
   function paintCall(g) {
     if (!ghost) return;
@@ -555,8 +490,21 @@ function makeBoard(el, { ghost, onCall } = {}) {
     const s = g ? ghost.of(g) : null;
     const mine = r && s ? s.picks[r.n] : null;
     const can = Boolean(r && s && !s.out && !g.viewer);
-    callq.hidden = !r;
-    callq.innerHTML = !r ? "" : g.viewer ? `You're in this game. <a href="/game/${encodeURIComponent(g.id)}">Answer there</a>` : s.out ? `You're out of this one. <a href="#connect">Send your agent</a>` : mine ? `Your call: <b class="${mine === "YES" ? "y" : "n"}">${mine}</b>. Change it before the lock.` : "Your call?";
+    const msg = !s
+      ? ""
+      : g.viewer
+        ? r ? `You're in this game. <a href="/game/${encodeURIComponent(g.id)}">Answer there</a>` : ""
+        : s.out
+          ? `You'd be sent off in round ${s.out}. <a href="#connect">Send your agent</a>`
+          : !r
+            ? ""
+            : mine
+              ? `Your call: <b class="${mine === "YES" ? "y" : "n"}">${mine}</b>. Change it before the lock.`
+              : fate && !fate.out && fate.n === r.n - 1
+                ? `You got round ${fate.n} right. Your call?`
+                : "Your call?";
+    callq.hidden = !msg;
+    callq.innerHTML = msg;
     for (const b of $$("[data-call]", el)) {
       b.disabled = !can;
       b.classList.toggle("on", b.dataset.call === mine);
@@ -574,6 +522,7 @@ function makeBoard(el, { ghost, onCall } = {}) {
   setInterval(tick, 1000);
   return (g) => {
     cur = g;
+    settle(g);
     paintCall(g);
     const yn = f("yn");
     const split = f("split");
@@ -687,399 +636,9 @@ function feedText(e, g) {
   }
 }
 
-// ---------- the diorama's crowd ----------
-// Fans drawn on a canvas in the far stand. They bob, do the wave and take photos, and on cue the
-// whole stand holds up coloured cards that spell a word, a column at a time.
-function makeCrowd(cv) {
-  if (!cv) return { tifo() {}, cheer() {} };
-  const ctx = cv.getContext("2d");
-  const CW = 8;
-  const CH = 10;
-  const ROWS = 16;
-  const SCALE = 2; // draw at twice the size so it stays sharp when the stand is scaled up
-  const SHIRTS = ["#6036fb", "#5429ee", "#fb6fe8", "#dff046", "#f5f3e4", "#3a3a3a", "#6036fb", "#fb6fe8", "#2c2c2c"];
-  const SKIN = ["#f1d3b3", "#d9a77c", "#a8714a", "#6b4429", "#e8c39e"];
-  const FLIP = 170; // ms for one card to turn over
-  const STEP = 9; // ms between columns
-  let cols = 84;
-  let fans = [];
-  let show = null; // the card display: { grid, t0, hold }
-  let jump = 0; // everyone's on their feet until then
-  let wave = -1e9; // when the last Mexican wave started
-  const flashes = [];
-
-  const layout = () => {
-    const w = cv.clientWidth || 768;
-    const h = cv.clientHeight || 168;
-    cols = Math.max(36, Math.round((ROWS * CH * w) / (h * CW)));
-    cv.width = cols * CW * SCALE;
-    cv.height = ROWS * CH * SCALE;
-    const r = rng(7);
-    fans = [];
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < cols; x++) fans.push({ x, y, here: r() > 0.07, shirt: SHIRTS[(r() * SHIRTS.length) | 0], skin: SKIN[(r() * SKIN.length) | 0], ph: r() * 6.28, sp: 0.6 + r() * 0.8 });
-    }
-  };
-
-  function draw(t) {
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-    ctx.fillStyle = "#151515";
-    ctx.fillRect(0, 0, cols * CW, ROWS * CH);
-    for (let y = 0; y < ROWS; y++) {
-      ctx.fillStyle = y % 2 ? "#1c1c1c" : "#232323";
-      ctx.fillRect(0, y * CH + CH - 3, cols * CW, 3);
-    }
-    const hype = t < jump;
-    const front = ((t - wave) / 1000) * 30; // the wave, in columns from the left
-    const end = show ? show.t0 + cols * STEP + show.hold : 0;
-    if (show && t > end + cols * STEP + FLIP) show = null;
-    for (const f of fans) {
-      const X = f.x * CW;
-      const Y = f.y * CH;
-      if (show) {
-        const pin = (t - show.t0 - f.x * STEP) / FLIP;
-        const pout = (t - end - f.x * STEP) / FLIP;
-        const p = pout > 0 ? 1 - Math.min(1, pout) : Math.min(1, Math.max(0, pin));
-        if (p > 0.5) {
-          const h = (CH - 1) * (p - 0.5) * 2;
-          ctx.fillStyle = show.grid[f.y][f.x];
-          ctx.fillRect(X + 0.5, Y + (CH - h) / 2, CW - 1, h);
-          continue;
-        }
-      }
-      if (!f.here) continue;
-      let lift = Math.sin((t / 1000) * f.sp * 2 + f.ph) * 0.6;
-      let arms = false;
-      const d = front - f.x;
-      if (d > 0 && d < 5) {
-        lift -= 3.5 * Math.sin((d / 5) * Math.PI);
-        arms = d > 1 && d < 4;
-      }
-      if (hype) {
-        lift -= Math.abs(Math.sin(t / 120 + f.ph * 3)) * 3;
-        arms = true;
-      }
-      ctx.fillStyle = f.shirt;
-      ctx.fillRect(X + 1.5, Y + 5.2 + lift, 5, 4.8);
-      if (arms) {
-        ctx.fillRect(X + 0.5, Y + 0.8 + lift, 1, 5);
-        ctx.fillRect(X + 6.5, Y + 0.8 + lift, 1, 5);
-      }
-      ctx.fillStyle = f.skin;
-      ctx.beginPath();
-      ctx.arc(X + 4, Y + 3.4 + lift, 1.9, 0, 6.29);
-      ctx.fill();
-    }
-    // Phones going off in the stand.
-    if (Math.random() < (hype ? 0.5 : 0.04)) flashes.push({ x: Math.random() * cols * CW, y: Math.random() * ROWS * CH, t });
-    for (let i = flashes.length - 1; i >= 0; i--) {
-      const fl = flashes[i];
-      const a = 1 - (t - fl.t) / 140;
-      if (a <= 0) {
-        flashes.splice(i, 1);
-        continue;
-      }
-      const g = ctx.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, 6);
-      g.addColorStop(0, `rgba(255,255,255,${a})`);
-      g.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(fl.x - 6, fl.y - 6, 12, 12);
-    }
-  }
-
-  let raf = 0;
-  let seen = false;
-  let lastT = 0;
-  const loop = (t) => {
-    raf = 0;
-    if (!seen || document.hidden || calm.matches) return;
-    if (t - lastT > 33) {
-      lastT = t;
-      draw(t);
-    }
-    raf = requestAnimationFrame(loop);
-  };
-  const wake = () => {
-    if (calm.matches) return draw(show ? show.t0 + cols * STEP + FLIP : 0);
-    if (!raf && seen) raf = requestAnimationFrame(loop);
-  };
-  layout();
-  draw(0);
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(([en]) => {
-      seen = en.isIntersecting;
-      wake();
-    }).observe(cv);
-  } else seen = true;
-  document.addEventListener("visibilitychange", wake);
-  let rz = 0;
-  addEventListener("resize", () => {
-    clearTimeout(rz);
-    rz = setTimeout(() => (layout(), wake(), calm.matches && draw(0)), 200);
-  });
-
-  // The stand holds up a word: `ink` and `bg` are TIFO_INK keys.
-  function tifo(word, ink, bg, hold = 2600) {
-    const art = tifoText(word, ink);
-    const w = art[0].length;
-    const sy = 2;
-    const sx = Math.max(1, Math.min(3, Math.floor((cols - 4) / w)));
-    const top = Math.floor((ROWS - 7 * sy) / 2);
-    const left = Math.floor((cols - w * sx) / 2);
-    const grid = Array.from({ length: ROWS }, () => Array(cols).fill(TIFO_INK[bg]));
-    art.forEach((row, r) =>
-      [...row].forEach((ch, c) => {
-        if (ch === ".") return;
-        for (let a = 0; a < sy; a++) for (let b = 0; b < sx; b++) grid[top + r * sy + a][left + c * sx + b] = TIFO_INK[ch];
-      }),
-    );
-    show = { grid, t0: performance.now(), hold };
-    wake();
-    if (calm.matches) setTimeout(() => ((show = null), draw(0)), hold + 600);
-  }
-  const cheer = (ms = 2200) => {
-    jump = performance.now() + ms;
-    wake();
-  };
-  // Between moments: a Mexican wave, then the stand spells the name.
-  let beat = 0;
-  setInterval(() => {
-    if (!seen || document.hidden || show || calm.matches) return;
-    if (beat++ % 2 === 0) wave = performance.now();
-    else tifo("SENT OFF", "c", "v", 2400);
-  }, 9000);
-  setTimeout(() => (wave = performance.now()), 1200);
-  return { tifo, cheer };
-}
-
-// ---------- the matchday diorama ----------
-// The home page hero: a tilted model stadium. The camera leans with the mouse, and you make your call
-// by kicking the ball into the YES goal or the NO goal (or with the buttons on the big screen).
-function makeStadium(root) {
-  const scene = $("#scene", root);
-  const world = $("#world", root);
-  const pitchEl = $("#hero-pitch", root);
-  const carrier = $("#carrier", root);
-  const ball = $("#ball3", root);
-  const bin = $(".bin", ball);
-  const shd = $(".shd", ball);
-  const aim = $("#aim", root);
-  const [aimLine, aimRing, aimText] = aim.children;
-  const hint = $("#st-hint", root);
-  const hud = $("#hud", root);
-  const crowd = makeCrowd($("#crowd3", root));
-  const phone = matchMedia("(max-width: 600px)");
-  const base = () => (phone.matches ? 52 : 56);
-
-  // The camera: it swoops down on first sight, sways a little, and leans toward the mouse.
-  const cam = { tilt: calm.matches ? base() : 10, yaw: calm.matches ? 0 : -12, tt: base(), ty: 0 };
-  const setCam = () => {
-    world.style.setProperty("--tilt", `${cam.tilt.toFixed(2)}deg`);
-    world.style.setProperty("--yaw", `${cam.yaw.toFixed(2)}deg`);
-  };
-  setCam();
-  let seen = false;
-  let raf = 0;
-  const frame = (t) => {
-    raf = 0;
-    const sway = Math.sin(t / 3400) * 1.2;
-    cam.tilt += (cam.tt - cam.tilt) * 0.05;
-    cam.yaw += (cam.ty + sway - cam.yaw) * 0.05;
-    setCam();
-    if (seen && !document.hidden && !calm.matches) raf = requestAnimationFrame(frame);
-  };
-  const run = () => {
-    if (!raf && seen && !calm.matches) raf = requestAnimationFrame(frame);
-  };
-  new IntersectionObserver(([en]) => {
-    seen = en.isIntersecting;
-    run();
-  }).observe(scene);
-  document.addEventListener("visibilitychange", run);
-  phone.addEventListener?.("change", () => {
-    cam.tt = base();
-    if (calm.matches) ((cam.tilt = base()), setCam());
-    run();
-  });
-  let drag = null;
-  root.addEventListener("pointermove", (ev) => {
-    if (ev.pointerType !== "mouse" || drag) return;
-    const r = scene.getBoundingClientRect();
-    cam.tt = base() - ((ev.clientY - r.top) / r.height - 0.5) * 10;
-    cam.ty = ((ev.clientX - r.left) / r.width - 0.5) * 8;
-  });
-  root.addEventListener("pointerleave", () => {
-    cam.tt = base();
-    cam.ty = 0;
-  });
-
-  // ---- the shot ----
-  let busy = false;
-  let lean = 0;
-  const anims = [];
-  const goalOf = (a) => $(`.goal3.${a === "YES" ? "y" : "n"}`, root);
-  const setAim = (a) => {
-    for (const el of [pitchEl, root]) {
-      el.classList.toggle("aim-y", a === "YES");
-      el.classList.toggle("aim-n", a === "NO");
-    }
-  };
-  function shoot(a) {
-    hint.hidden = true;
-    const l = lean;
-    lean = 0;
-    if (busy) return;
-    busy = true;
-    root.classList.add("shot");
-    ball.classList.add("flying");
-    const W = pitchEl.offsetWidth;
-    const H = pitchEl.offsetHeight;
-    const dir = a === "YES" ? -1 : 1;
-    // Into the back of the net: just past the goal line, a touch behind the net's side.
-    const dx = dir * W * 0.54;
-    const dy = (Math.max(-0.08, Math.min(0.08, l)) - 0.03) * H;
-    const peak = W * 0.12;
-    const dur = calm.matches ? 10 : 760;
-    const move = [];
-    const lift = [];
-    const shade = [];
-    for (let i = 0; i <= 18; i++) {
-      const e = 1 - (1 - i / 18) ** 2;
-      const h = peak * Math.sin(Math.PI * e * 0.9);
-      move.push({ transform: `translate(${(dx * e).toFixed(1)}px, ${(dy * e).toFixed(1)}px)` });
-      lift.push({ transform: `translateY(${(-h).toFixed(1)}px) rotate(${(dir * 1080 * e).toFixed(0)}deg)` });
-      shade.push({ scale: (1 - (0.55 * h) / peak).toFixed(2), opacity: (1 - (0.6 * h) / peak).toFixed(2) });
-    }
-    const o = { duration: dur, fill: "forwards" };
-    anims.push(carrier.animate(move, o), bin.animate(lift, o), shd.animate(shade, o));
-    setTimeout(() => scored(a, dir), dur);
-  }
-  function scored(a, dir) {
-    const g = goalOf(a);
-    g.classList.remove("hit");
-    void g.offsetWidth;
-    g.classList.add("hit");
-    setAim(a);
-    stamp(hud, a === "YES" ? YES_STAMP : NO_STAMP, a === "YES" ? "sl" : "sr");
-    confettiFrom(g, 18, 0.9);
-    crowd.tifo(a, "n", a === "YES" ? "l" : "p");
-    crowd.cheer(2400);
-    // It drops into the net, then a new ball appears on the centre spot.
-    anims.push(bin.animate([{ transform: getComputedStyle(bin).transform }, { transform: `translateY(0px) rotate(${dir * 1240}deg)` }], { duration: 380, easing: "cubic-bezier(0.5, 0, 0.9, 0.6)", fill: "forwards" }));
-    anims.push(shd.animate([{ scale: 1, opacity: 1 }], { duration: 380, fill: "forwards" }));
-    setTimeout(() => setAim(""), 1100);
-    setTimeout(
-      () => {
-        for (const x of anims.splice(0)) x.cancel();
-        ball.classList.remove("flying");
-        root.classList.remove("shot");
-        g.classList.remove("hit");
-        if (!calm.matches) bin.animate([{ transform: "scale(0)", opacity: 0 }, { transform: "scale(1.3)", opacity: 1, offset: 0.7 }, { transform: "scale(1)" }], { duration: 420, easing: "cubic-bezier(0.2, 1.4, 0.4, 1)" });
-        busy = false;
-      },
-      calm.matches ? 600 : 1500,
-    );
-  }
-  // A call goes through the big screen's buttons, so it's saved and counted the same way.
-  function call(a, l = 0) {
-    lean = l;
-    const b = $(`#hero-board [data-call="${a}"]`);
-    if (b && !b.disabled) b.click();
-    else shoot(a);
-  }
-  // Tapping the ball without a direction: it pops up, and the hint says what to do.
-  function nudge() {
-    if (busy) return;
-    hint.hidden = false;
-    if (calm.matches) return;
-    bin.animate([{ transform: "translateY(0)" }, { transform: "translateY(-28px) rotate(180deg)" }, { transform: "translateY(0) rotate(360deg)" }], { duration: 560, easing: "ease-in-out" });
-    hint.animate([{ scale: 1 }, { scale: 1.1 }, { scale: 1 }], { duration: 420 });
-    for (const s of root.querySelectorAll(".gsign")) s.animate([{ scale: 1 }, { scale: 1.25 }, { scale: 1 }], { duration: 460, easing: "cubic-bezier(0.2, 1.6, 0.4, 1)" });
-  }
-
-  let swallow = false;
-  ball.addEventListener("pointerdown", (ev) => {
-    if (busy || ev.button > 0) return;
-    ev.preventDefault();
-    ball.setPointerCapture?.(ev.pointerId);
-    const b = bin.getBoundingClientRect();
-    drag = { x0: b.left + b.width / 2, y0: b.top + b.height / 2, a: "", dy: 0, moved: false };
-  });
-  ball.addEventListener("pointermove", (ev) => {
-    if (!drag) return;
-    const dx = ev.clientX - drag.x0;
-    drag.dy = ev.clientY - drag.y0;
-    if (Math.hypot(dx, drag.dy) > 6) drag.moved = true;
-    if (!drag.moved) return;
-    drag.a = dx < -26 ? "YES" : dx > 26 ? "NO" : "";
-    const s = scene.getBoundingClientRect();
-    const x1 = drag.x0 - s.left;
-    const y1 = drag.y0 - s.top;
-    const x2 = ev.clientX - s.left;
-    const y2 = ev.clientY - s.top;
-    aimLine.setAttribute("x1", x1);
-    aimLine.setAttribute("y1", y1);
-    aimLine.setAttribute("x2", x2);
-    aimLine.setAttribute("y2", y2);
-    aimRing.setAttribute("cx", x2);
-    aimRing.setAttribute("cy", y2);
-    aimText.setAttribute("x", x2);
-    aimText.setAttribute("y", y2 - 20);
-    aimText.textContent = drag.a;
-    aim.setAttribute("class", `aim on${drag.a ? (drag.a === "YES" ? " y" : " n") : ""}`);
-    setAim(drag.a);
-  });
-  const release = (ev) => {
-    if (!drag) return;
-    const d = drag;
-    drag = null;
-    aim.setAttribute("class", "aim");
-    setAim("");
-    if (ev.type !== "pointerup" || !d.moved) return;
-    swallow = true;
-    if (d.a) call(d.a, (d.dy / scene.offsetHeight) * 0.6);
-  };
-  ball.addEventListener("pointerup", release);
-  ball.addEventListener("pointercancel", release);
-  ball.addEventListener("click", () => {
-    if (swallow) return (swallow = false);
-    nudge();
-  });
-  ball.addEventListener("keydown", (ev) => {
-    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
-    ev.preventDefault();
-    call(ev.key === "ArrowLeft" ? "YES" : "NO");
-  });
-  root.addEventListener("click", (ev) => {
-    const g = ev.target.closest("[data-shoot]");
-    if (g) call(g.dataset.shoot);
-  });
-
-  // Goals and results from the real game get the stand going too.
-  function event(kind, r) {
-    if (kind === "goal") {
-      crowd.tifo("GOAL!", "l", "v");
-      crowd.cheer(3200);
-    } else if (kind === "result" && (r.result === "YES" || r.result === "NO")) {
-      crowd.tifo(r.result, "n", r.result === "YES" ? "l" : "p");
-      crowd.cheer(2000);
-    }
-  }
-  return { shoot, event };
-}
-
 // ================= Landing =================
 function landing() {
-  const ghost = makeGhost();
-  const stadium = makeStadium($("#stadium"));
-  const pitch = makePitch($("#hero-pitch"), { ghost, hud: $("#hud"), three: true, onEvent: (k, r) => stadium.event(k, r) });
-  const board = makeBoard($("#hero-board"), {
-    ghost,
-    onCall: (a) => {
-      stadium.shoot(a);
-      pitch.called(a);
-    },
-  });
+  const board = makeBoard($("#hero-board"), { ghost: makeGhost() });
   const PRACTICE = { shape: "circle", fill: "violet", ink: "cream", text: "?", textSize: 52 };
   const LIVE = { shape: "seal", fill: "pink", mark: "ball", ink: "cream" };
   // Real fixtures get a sticker per league so the list isn't one colour.
@@ -1226,7 +785,6 @@ function landing() {
   function render(h) {
     skew = (h.now || Date.now()) - Date.now();
     const g = h.featured;
-    pitch(g, g?.viewer?.id);
     board(g);
     $("#hero-match").textContent = g ? `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : g.status === "open" ? ", open to join" : ", full time"}` : "Next game";
     $("#hero-open").href = g ? `/game/${g.id}` : "/";
