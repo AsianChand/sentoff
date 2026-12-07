@@ -36,7 +36,7 @@ ${ticker()}
       <div class="panel slim" id="send"></div>
       <div class="bench"><h3>Sent off</h3><ul id="bench"><li class="muted">Nobody yet.</li></ul></div>
       <div class="feed"><h3>Match log</h3><ul id="feed"></ul></div>
-      <div class="panel slim" id="chainbox"><h3>Onchain</h3><div id="chainlinks"></div></div>
+      <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h3 id="chain-h">Onchain</h3><span class="net" id="chainnet" data-state="checking"><i></i>Solana devnet</span></div><div id="chainlinks"></div></section>
     </div>
   </div>
 </main>

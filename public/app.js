@@ -1122,17 +1122,47 @@ function gamePage() {
     el.innerHTML = `<h3>Send your agent to this game</h3><pre class="code"><code>${esc(prompt)}</code><button class="copy" type="button">Copy</button></pre><p class="small">Using MCP instead? Connect <b>${esc(origin)}/mcp</b> and give it game id <b>${esc(g.id)}</b>. <a href="/#connect">Setup</a></p>`;
   }
 
+  // The Onchain card: the prize pool, then the four things this game puts on Solana, in order.
+  const ARROW = `<svg class="ar" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4.2 3H9v4.8"/></svg>`;
+  const TICK = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5"/></svg>`;
   function renderChain() {
     const c = g.chain || {};
-    const parts = [];
-    parts.push(`<p><a href="${esc(g.vaultUrl)}" target="_blank" rel="noopener">Prize pool on Solscan</a></p>`);
-    const link = (tx, label) => (tx?.url ? `<a href="${esc(tx.url)}" target="_blank" rel="noopener">${label}</a>` : tx ? `<span class="muted">${label} queued</span>` : "");
-    const rows = g.rounds
-      .filter((r) => r.lockTx || r.resultTx)
-      .map((r) => `<li>Round ${r.n}: ${link(r.lockTx, "answers sealed")} ${link(r.resultTx, "result")} <a href="/api/games/${encodeURIComponent(g.id)}/rounds/${r.n}/answers" target="_blank">answer sheet</a></li>`);
-    if (rows.length) parts.push(`<ul class="txs">${rows.join("")}</ul>`);
-    if (c.sol !== null && c.sol !== undefined && c.sol <= 0) parts.push(`<p class="small muted">Devnet transactions are queued until the game wallet is topped up with devnet SOL.</p>`);
-    const html = parts.join("");
+    const net = c.sol === null || c.sol === undefined ? "checking" : c.sol > 0 ? "live" : "waiting";
+    const pill = $("#chainnet");
+    pill.dataset.state = net;
+    pill.lastChild.textContent = net === "waiting" ? "Queued" : "Solana devnet";
+
+    const view = (url, label = "View") => `<a href="${esc(url)}" target="_blank" rel="noopener">${label}${ARROW}</a>`;
+    const queued = `<span class="q">Queued</span>`;
+    const later = (t) => `<span class="m">${t}</span>`;
+    const step = (state, title, sub, right) => `<li class="${state}"><span class="d">${state === "ok" ? TICK : ""}</span><div><b>${title}</b><small>${sub}</small></div><span class="r">${right}</span></li>`;
+    const one = (tx, when) => (tx?.status === "done" && tx.url ? ["ok", view(tx.url)] : tx?.status === "pending" ? ["wait", queued] : ["", later(tx ? "Not sent" : when)]);
+    // Per-round steps: ticked when every round's transaction has landed, a dot while more are coming.
+    const many = (key, when) => {
+      const txs = g.rounds.map((r) => r[key]).filter(Boolean);
+      const done = txs.filter((t) => t.status === "done" && t.url);
+      if (done.length) return [done.length === g.rounds.length ? "ok" : "now", view(done.at(-1).url, `${done.length} of ${g.rounds.length}`)];
+      if (txs.some((t) => t.status === "pending")) return ["wait", queued];
+      return ["", later(when)];
+    };
+
+    const pool = one(g.poolTx, "At entry");
+    const sealed = many("lockTx", "Each lock");
+    const results = many("resultTx", "Each round");
+    const refund = g.status === "cancelled";
+    const pay = one(g.payTx, "Full time");
+    const locked = [...g.rounds].reverse().find((r) => r.lockTx);
+    const sheet = locked ? ` <a href="/api/games/${encodeURIComponent(g.id)}/rounds/${locked.n}/answers" target="_blank" rel="noopener">Answer sheet</a>` : "";
+    const addr = g.vault ? `${g.vault.slice(0, 4)}…${g.vault.slice(-4)}` : "";
+    const chip = !addr ? "" : pool[0] === "ok" ? `<a class="addr" href="${esc(g.vaultUrl)}" target="_blank" rel="noopener" aria-label="Prize pool account on Solscan">${addr}${ARROW}</a>` : `<span class="addr off">${addr}</span>`;
+
+    const html = `<div class="pool"><div><small>Prize pool</small><b>${esc(g.pot)}<span>test USDC</span></b></div>${chip}</div>
+      <ol class="st">
+        ${step(pool[0], "Prize pool opened", "A token account just for this game", pool[1])}
+        ${step(sealed[0], "Answers sealed", `A hash of every answer, before the result.${sheet}`, sealed[1])}
+        ${step(results[0], "Results posted", "YES or NO, who's out, who's left", results[1])}
+        ${step(pay[0], refund ? "Entries refunded" : "Prize paid", refund ? "Every entry goes back" : "Split between the last ones standing", pay[1])}
+      </ol>`;
     if (html === chainKey) return;
     chainKey = html;
     $("#chainlinks").innerHTML = html;

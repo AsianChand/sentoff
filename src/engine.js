@@ -974,6 +974,16 @@ const sigOf = (opId) => {
   return op ? { status: op.status, sig: op.sig || null, url: op.sig ? chain.explorerTx(op.sig) : null } : null;
 };
 
+// All of a game's prize transfers as one step: done once every one has landed, with the latest signature.
+function payState(g) {
+  const ops = chain.opsFor((o) => (o.kind === "payout" || o.kind === "pot_claim") && o.ref?.gameId === g.id);
+  if (!ops.length) return null;
+  const done = ops.filter((o) => o.status === "done");
+  const status = done.length === ops.length ? "done" : ops.some((o) => o.status === "pending") ? "pending" : ops.find((o) => o.status !== "done").status;
+  const last = done.at(-1);
+  return { status, sig: last?.sig || null, url: last?.sig ? chain.explorerTx(last.sig) : null };
+}
+
 function publicFeed(g) {
   const f = feedFor(g);
   if (!f) return null;
@@ -1029,6 +1039,8 @@ export function publicGame(g, { viewer } = {}) {
     pot: g.pot,
     vault: g.vault,
     vaultUrl: chain.explorerAccount(g.vault),
+    poolTx: sigOf(g.vaultOp),
+    payTx: payState(g),
     payouts: g.payouts.map((p) => ({ ...p, name: players[p.playerId]?.name })),
     viewer: viewer && g.entrants[viewer.id] ? { id: viewer.id, ...turnFor(viewer, g.id), answers: Object.fromEntries(g.rounds.filter((r) => r.answers[viewer.id]).map((r) => [r.n, r.answers[viewer.id].a])) } : null,
   };
