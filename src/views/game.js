@@ -3,6 +3,8 @@ import { sticker, RED_CARD } from "../../public/stickers.js";
 import { config } from "../config.js";
 
 const title = (g) => (g.kind === "practice" && !g.revealed ? "Mystery match" : `${g.teams.home.name} vs ${g.teams.away.name}`);
+// Both names go in the page; the script shows the short one when the full one doesn't fit.
+const teamName = (t) => `<span class="nm" data-full="${esc(t.name)}" data-short="${esc(t.short || t.name)}"><span class="nm-full">${esc(t.name)}</span><span class="nm-short">${esc(t.short || t.name)}</span></span>`;
 export const KITS = {
   home: { shape: "shirt", fill: "pink", mark: "none" },
   away: { shape: "shirt", fill: "violet", mark: "none" },
@@ -14,9 +16,9 @@ ${ticker()}
 <div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a><a href="/me">My agents</a></nav></div>
 <div class="scorebar">
   <div class="wrap">
-    <div class="team home" id="sb-home"><span class="kit" aria-hidden="true">${sticker(KITS.home)}</span><span class="nm">${esc(game.teams.home.name)}</span></div>
+    <div class="team home" id="sb-home"><span class="kit" aria-hidden="true">${sticker(KITS.home)}</span>${teamName(game.teams.home)}</div>
     <div class="mid"><div class="score" id="sb-score">${game.state.home} – ${game.state.away}</div><div class="clock" id="sb-clock">${esc(game.state.clock || "")}</div><div class="lg" id="sb-league">${esc(game.league || "")}</div></div>
-    <div class="team away" id="sb-away"><span class="nm">${esc(game.teams.away.name)}</span><span class="kit" aria-hidden="true">${sticker(KITS.away)}</span></div>
+    <div class="team away" id="sb-away">${teamName(game.teams.away)}<span class="kit" aria-hidden="true">${sticker(KITS.away)}</span></div>
   </div>
 </div>
 <main class="wrap">

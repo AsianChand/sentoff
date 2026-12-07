@@ -859,11 +859,42 @@ function gamePage() {
   let scoreKey = "";
   let party = null; // what the viewer has already celebrated
 
+  // Club names: the full name when it fits (one line on desktop, two on phones), otherwise ESPN's
+  // short name ("Feyenoord" for "Feyenoord Rotterdam"). A word that still doesn't fit is shrunk a
+  // little ("Galatasaray" on a narrow phone), never split.
+  function fitNames() {
+    for (const nm of document.querySelectorAll(".scorebar .nm")) {
+      nm.classList.remove("fit-short");
+      nm.style.fontSize = "";
+      const over = () => nm.scrollWidth > nm.clientWidth || Math.round(nm.scrollHeight / parseFloat(getComputedStyle(nm).lineHeight)) > 2;
+      if (!over()) continue;
+      nm.classList.add("fit-short");
+      let size = parseFloat(getComputedStyle(nm).fontSize);
+      const min = size * 0.7;
+      while (over() && size > min) nm.style.fontSize = `${(size -= 0.5)}px`;
+    }
+  }
+  let fitTimer;
+  addEventListener("resize", () => {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fitNames, 120);
+  });
+  document.fonts?.ready.then(fitNames);
+
   function renderScore() {
+    let named = false;
     for (const side of ["home", "away"]) {
       const t = g.teams[side];
       const el = $(`#sb-${side}`);
-      $(".nm", el).textContent = hidden(g) ? (side === "home" ? "Home team" : "Away team") : t.name;
+      const nm = $(".nm", el);
+      const full = hidden(g) ? (side === "home" ? "Home team" : "Away team") : t.name;
+      const short = hidden(g) ? (side === "home" ? "Home" : "Away") : t.short || t.name;
+      if (nm.dataset.full !== full || nm.dataset.short !== short) {
+        nm.dataset.full = full;
+        nm.dataset.short = short;
+        nm.innerHTML = `<span class="nm-full">${esc(full)}</span><span class="nm-short">${esc(short)}</span>`;
+        named = true;
+      }
       if (!hidden(g) && t.logo) {
         let img = $("img", el);
         if (!img) {
@@ -874,6 +905,7 @@ function gamePage() {
         if (img.getAttribute("src") !== t.logo) img.src = t.logo;
       }
     }
+    if (named) fitNames();
     const sc = $("#sb-score");
     const text = g.status === "open" ? "v" : `${g.state.home} – ${g.state.away}`;
     if (scoreKey && text !== scoreKey && g.status === "live") {

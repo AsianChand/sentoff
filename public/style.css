@@ -460,6 +460,8 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .scorebar .team .kit:last-child { transform: rotate(10deg); }
 .scorebar .team img { width: 58px; height: 58px; object-fit: contain; background: var(--cream); border-radius: 50%; padding: 9px; flex: none; }
 .scorebar .team .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scorebar .nm .nm-short, .scorebar .nm.fit-short .nm-full { display: none; }
+.scorebar .nm.fit-short .nm-short { display: inline; }
 .scorebar .mid { text-align: center; }
 .scorebar .score { font: 900 clamp(44px, 6.2vw, 76px)/0.95 var(--display); letter-spacing: -0.04em; }
 .scorebar .score.bump { animation: bump 0.7s cubic-bezier(0.2, 1.6, 0.4, 1); color: var(--lime); }
@@ -903,10 +905,10 @@ a.mrow:hover { background: var(--coal-3); }
   .board .row { flex-direction: column; align-items: flex-start; gap: 2px; }
   .board .q { font-size: 18px; }
   .stamp { width: 84px; right: 10px; }
-  .scorebar .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; padding-top: 8px; padding-bottom: 18px; }
+  .scorebar .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding-top: 8px; padding-bottom: 18px; }
   .scorebar .team { font-size: 15px; }
   .scorebar .team .kit, .scorebar .team img { display: none; }
-  .scorebar .team .nm { white-space: normal; overflow-wrap: anywhere; }
+  .scorebar .team .nm { white-space: normal; }
   .scorebar .lg { font-size: 12px; }
   .sh { grid-template-columns: 1fr; }
   .sh .badge { width: 64px; grid-row: auto; }
