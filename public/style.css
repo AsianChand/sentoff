@@ -200,7 +200,7 @@ button.token { display: block; background: none; border: 0; padding: 0; margin: 
 .board .yn button.on { text-shadow: none; }
 .board .yn button.y.on { background: var(--lime); color: var(--night); border-color: var(--lime); }
 .board .yn button.n.on { background: var(--pink); color: var(--night); border-color: var(--pink); }
-.board .callq { margin: 0 0 -4px; font-size: 15px; color: var(--cream); }
+.board .callq { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--cream); }
 .board .callq[hidden] { display: none; }
 .board .callq a { color: var(--lime); }
 .board .callq .y { color: var(--lime); }
@@ -910,5 +910,11 @@ a.mrow:hover { background: var(--coal-3); }
 .sthead a { color: var(--lime); font-weight: 700; white-space: nowrap; }
 .sthead .lbl { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 .sthead .lbl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nextgame .board { margin: 0; border: 3px solid #2f2f2f; box-shadow: 0 0 0 5px #141414, 0 0 0 7px #2f2f2f, 0 26px 50px rgba(0, 0, 0, 0.6), 0 0 70px rgba(223, 240, 70, 0.1); }
-.nextgame .board .q { font-size: clamp(19px, 2vw, 25px); }
+.nextgame .board { margin: 0; padding: 22px 26px 24px; border: 3px solid #2f2f2f; box-shadow: 0 0 0 5px #141414, 0 0 0 7px #2f2f2f, 0 26px 50px rgba(0, 0, 0, 0.6), 0 0 70px rgba(223, 240, 70, 0.1); }
+.nextgame .board .q { font-size: clamp(19px, 2vw, 25px); min-height: 0; margin: 14px 0 22px; }
+.nextgame .board .yn button { padding: 10px 0; }
+.nextgame .board .foot { margin-top: 16px; }
+@media (max-width: 600px) {
+  .nextgame .board { padding: 18px 18px 20px; }
+  .nextgame .board .q { margin: 10px 0 18px; }
+}
