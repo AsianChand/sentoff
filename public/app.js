@@ -639,61 +639,23 @@ function feedText(e, g) {
 // ================= Landing =================
 function landing() {
   const board = makeBoard($("#hero-board"), { ghost: makeGhost() });
-  const PRACTICE = { shape: "circle", fill: "violet", ink: "cream", text: "?", textSize: 52 };
-  const LIVE = { shape: "seal", fill: "pink", mark: "ball", ink: "cream" };
-  // Real fixtures get a sticker per league so the list isn't one colour.
-  const LEAGUE_LOOKS = [
-    { shape: "circle", fill: "lime", mark: "ball", ink: "coal" },
-    { shape: "wavy", fill: "pink", mark: "boot", ink: "coal" },
-    { shape: "circle", fill: "cream", mark: "trophy", ink: "violet" },
-    { shape: "burst", fill: "violet", mark: "goal", ink: "lime" },
-    { shape: "diamond", fill: "lime", mark: "glove", ink: "violet" },
-    { shape: "seal", fill: "cream", mark: "floodlight", ink: "pink" },
-  ];
-  const LEAGUE_ORDER = [/premier/i, /la ?liga/i, /serie a/i, /bundesliga/i, /ligue 1/i, /champions/i];
-  const REAL = (league) => {
-    const k = LEAGUE_ORDER.findIndex((re) => re.test(league || ""));
-    return LEAGUE_LOOKS[k >= 0 ? k : hashStr(String(league || "")) % LEAGUE_LOOKS.length];
-  };
-  const DONE = { shape: "circle", fill: "coal", mark: "whistle", ink: "cream" };
 
-  function fixtureRow(x) {
-    const k = Date.parse(x.kickoff);
-    const d = new Date(k);
-    let when;
-    if (x.status === "live") when = `<span class="when">${esc(x.clock || "Live")}<small>${esc(x.score || "")}</small></span>`;
-    else if (x.status === "finished") when = `<span class="when">Full time<small>${esc(x.score || "")}</small></span>`;
-    else if (x.starts_in_seconds < 3600) when = `<span class="when"><span data-until="${untilFromServer(k)}" data-done="Kick-off">${clock(x.starts_in_seconds)}</span><small>to kick-off</small></span>`;
-    else when = `<span class="when">${esc(timeStr(d))}<small>${esc(dayStr(d))}</small></span>`;
-    const mystery = x.kind === "practice" && x.status !== "finished";
-    const teams = mystery ? `Mystery match<small>Practice: a real past match, names hidden</small>` : x.kind === "practice" ? `${esc(x.match)}<small>Practice replay</small>` : esc(x.match);
-    const pill = x.status === "live" ? `<span class="pill live">Live</span>` : x.status === "open" ? `<span class="pill open">Open to join</span>` : `<span class="pill done">Finished</span>`;
-    const nums = x.status === "open" ? `<b>${x.players}</b> in, prize ${usdc(x.pot_usdc)}` : `<b>${x.alive}</b> of ${x.players} left`;
-    const ic = x.status === "finished" ? DONE : x.status === "live" ? LIVE : mystery ? PRACTICE : REAL(x.league);
-    return `<a class="fx" href="/game/${encodeURIComponent(x.game_id)}"><span class="ic" aria-hidden="true">${sticker(ic)}</span>${when}<span class="teams">${teams}</span>${pill}<span class="nums">${nums}</span></a>`;
-  }
-
-  // Fixtures: league tabs on top, "All" groups the games league by league.
+  // Fixtures: league tabs on top, then one plain list: time, match, league, status.
   const LEAGUES = ["Premier League", "Champions League", "La Liga", "Ligue 1", "Bundesliga", "Serie A"];
   const LEAGUE_LOGO = { "Premier League": "epl", "Champions League": "ucl", "La Liga": "laliga", "Ligue 1": "ligue1", Bundesliga: "bundesliga", "Serie A": "seriea" };
-  const badge = (k) => (LEAGUE_LOGO[k] ? `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>` : `<span class="ic" aria-hidden="true">${sticker(REAL(k))}</span>`);
+  const badge = (k) => (LEAGUE_LOGO[k] ? `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>` : `<span class="lgl q" aria-hidden="true">?</span>`);
   const span = (ms) => {
     const m = Math.max(1, Math.round(ms / 60_000));
     const d = Math.floor(m / 1440);
     const h = Math.floor((m % 1440) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
   };
-  function soonRow(u) {
-    const d = new Date(Date.parse(u.kickoff));
-    const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
-    return `<div class="fx soon"><span class="ic" aria-hidden="true">${sticker(REAL(u.league))}</span><span class="when">${esc(timeStr(d))}<small>${esc(dayStr(d))}</small></span><span class="teams">${esc(u.match)}</span><span class="pill soon">Coming up</span><span class="nums">${opensIn > 0 ? `Opens in <b>${span(opensIn)}</b>` : "Opening now"}</span></div>`;
-  }
-  // "All leagues" is a grid of league cards: the next few matches each, one line per match.
-  const CARD_SHOW = 3;
   const shortDay = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
   const sides = (m) => String(m || "").split(" vs ");
   const scoreline = (h, a, mid) => (a ? `<span class="th">${esc(h)}</span>${mid}<span class="ta">${esc(a)}</span>` : `<span class="th solo">${esc(h)}</span>`);
-  function miniRow(x) {
+  const leagueOf = (x) => (x.kind === "practice" ? "Practice" : LEAGUES.find((n) => n.toLowerCase() === String(x.league || "").toLowerCase()) || x.league || "Other");
+  const lgCell = (k) => `<span class="ml">${badge(k)}<span>${esc(k)}</span></span>`;
+  function gameRow(x) {
     const d = new Date(Date.parse(x.kickoff));
     const mystery = x.kind === "practice" && x.status !== "finished";
     const [h, a] = mystery ? ["Mystery match", ""] : sides(x.match);
@@ -704,26 +666,22 @@ function landing() {
     else when = `<span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span>`;
     const mid = x.status !== "open" && x.score ? `<b class="sc">${esc(x.score)}</b>` : `<i class="v">v</i>`;
     const right = x.status === "open" ? `${x.players} in` : x.status === "live" ? `${x.alive} left` : "Done";
-    return `<a class="mrow ${x.status}" href="/game/${encodeURIComponent(x.game_id)}">${when}<span class="mm">${scoreline(h, a, mid)}</span><span class="mn">${right}</span></a>`;
+    return `<a class="mrow ${x.status}" href="/game/${encodeURIComponent(x.game_id)}">${when}<span class="mm">${scoreline(h, a, mid)}</span>${lgCell(leagueOf(x))}<span class="mn">${right}</span></a>`;
   }
-  function miniSoon(u) {
+  function soonRow(u) {
     const d = new Date(Date.parse(u.kickoff));
     const [h, a] = sides(u.match);
     const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
-    return `<div class="mrow soon">${`<span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span>`}<span class="mm">${scoreline(h, a, `<i class="v">v</i>`)}</span><span class="mn">${opensIn > 0 ? `Opens in ${span(opensIn)}` : "Opening"}</span></div>`;
+    return `<div class="mrow soon"><span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span><span class="mm">${scoreline(h, a, `<i class="v">v</i>`)}</span>${lgCell(u.league)}<span class="mn">${opensIn > 0 ? `Opens in ${span(opensIn)}` : "Opening"}</span></div>`;
   }
+
+  const LIST_SHOW = 8;
   let lgPick = "All";
+  let showAll = false;
   let lastHome = null;
-  const leagueOf = (x) => (x.kind === "practice" ? "Practice" : LEAGUES.find((n) => n.toLowerCase() === String(x.league || "").toLowerCase()) || x.league || "Other");
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
   function renderFixtures() {
     const games = lastHome?.games || [];
-    const soon = new Map();
-    for (const u of lastHome?.upcoming || []) {
-      if (!soon.has(u.league)) soon.set(u.league, []);
-      soon.get(u.league).push(u);
-    }
     const order = { live: 0, open: 1, finished: 2 };
     const rows = [...games].sort((a, b) => order[a.status] - order[b.status] || Date.parse(a.kickoff) - Date.parse(b.kickoff));
     const by = new Map(LEAGUES.map((n) => [n, []]));
@@ -732,54 +690,45 @@ function landing() {
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(x);
     }
-    if (lgPick !== "All" && !by.has(lgPick)) lgPick = "All";
-    // A league with nothing open yet shows its next fixtures, marked "Coming up".
-    const ups = (k) => (by.get(k)?.length ? [] : soon.get(k) || []);
-    const count = (k) => by.get(k).length || ups(k).length;
-    const tabs = ["All", ...by.keys()];
+    // A league with nothing open yet shows its next fixtures as "Opens in".
+    const soon = new Map();
+    for (const u of lastHome?.upcoming || []) {
+      if (by.get(u.league)?.length) continue;
+      if (!soon.has(u.league)) soon.set(u.league, []);
+      soon.get(u.league).push(u);
+    }
+    const count = (k) => (by.get(k)?.length || 0) + (soon.get(k)?.length || 0);
+    if (lgPick !== "All" && !count(lgPick)) lgPick = "All";
+    const tabs = ["All", ...[...by.keys()].filter((k) => count(k))];
+    const total = tabs.slice(1).reduce((n, k) => n + count(k), 0);
     $("#lgtabs").innerHTML = tabs
       .map((k) => {
-        const n = k === "All" ? rows.length : count(k);
         const on = k === lgPick;
-        return `<button type="button" class="lgtab${on ? " on" : ""}${n ? "" : " empty"}" data-lg="${esc(k)}" aria-pressed="${on}">${k === "All" ? "" : badge(k)}${esc(k === "All" ? "All leagues" : k)}<span class="n">${n}</span></button>`;
+        return `<button type="button" class="lgtab${on ? " on" : ""}" data-lg="${esc(k)}" aria-pressed="${on}">${k === "All" ? "" : badge(k)}${esc(k === "All" ? "All" : k)}<span class="n">${k === "All" ? total : count(k)}</span></button>`;
       })
       .join("");
 
-    const group = (k, limit) => {
-      const g = by.get(k) || [];
-      const u = ups(k);
-      const list = g.length ? g : u;
-      const shown = limit ? list.slice(0, limit) : list;
-      const sub = g.length ? plural(g.length, "game") : `${plural(u.length, "game")} coming up. Entries open ${boot.liveOpenHours || 48} hours before kick-off.`;
-      const more = limit && list.length > limit ? `<button type="button" class="fx note more" data-lg="${esc(k)}">See all ${list.length} ${esc(k)} games</button>` : "";
-      return `<div class="lggroup"><h3 class="lghead">${badge(k)}<span>${esc(k)}<small>${sub}</small></span></h3>${shown.map(g.length ? fixtureRow : soonRow).join("")}${more}</div>`;
-    };
-    const card = (k) => {
-      const g = by.get(k) || [];
-      const list = g.length ? g : ups(k);
-      const live = g.filter((x) => x.status === "live").length;
-      const sub = g.length ? `${plural(g.length, "game")}${live ? `, ${live} live` : ""}` : `${plural(list.length, "game")} coming up`;
-      const more = list.length > CARD_SHOW ? `<button type="button" class="lgc-more more" data-lg="${esc(k)}">See all ${list.length}<span aria-hidden="true"> →</span></button>` : "";
-      return `<div class="lgcard"><button type="button" class="lgc-head more" data-lg="${esc(k)}">${badge(k)}<span class="nm">${esc(k)}<small>${sub}</small></span></button><div class="lgc-rows">${list.slice(0, CARD_SHOW).map(g.length ? miniRow : miniSoon).join("")}</div>${more}</div>`;
-    };
-    let html;
-    if (lgPick === "All") {
-      const keys = [...by.keys()].filter((k) => count(k));
-      html = keys.length ? `<div class="lgcards">${keys.map(card).join("")}</div>` : "";
-      if (!html) html = `<div class="fx note">No matches open right now. Games open ${boot.liveOpenHours || 48} hours before kick-off.</div>`;
-    } else {
-      html = count(lgPick) ? group(lgPick, 0) : `<div class="fx note">No ${esc(lgPick)} games in the next week.</div>`;
-    }
-    $("#fixtures").innerHTML = html;
+    const pick = (list) => (lgPick === "All" ? list : list.filter((x) => leagueOf(x) === lgPick));
+    const now = pick(rows.filter((x) => x.status !== "finished"));
+    const later = [...soon.entries()].filter(([k]) => lgPick === "All" || k === lgPick).flatMap(([, u]) => u).sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
+    const done = pick(rows.filter((x) => x.status === "finished"));
+    const list = [...now.map(gameRow), ...later.map(soonRow), ...done.map(gameRow)];
+    const shown = showAll ? list : list.slice(0, LIST_SHOW);
+    const more = list.length > shown.length ? `<button type="button" class="fxmore" data-more>Show all ${list.length} games</button>` : "";
+    $("#fixtures").innerHTML = list.length ? `<div class="fxlist">${shown.join("")}</div>${more}` : `<p class="fxnote">No matches open right now. Games open ${boot.liveOpenHours || 48} hours before kick-off.</p>`;
     tickCountdowns();
   }
 
   $("#games")?.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-more]")) {
+      showAll = true;
+      return renderFixtures();
+    }
     const b = ev.target.closest("[data-lg]");
     if (!b) return;
     lgPick = b.dataset.lg;
+    showAll = false;
     renderFixtures();
-    if (b.classList.contains("more")) $("#lgtabs").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
   });
 
   function render(h) {
@@ -789,27 +738,18 @@ function landing() {
     $("#hero-match").textContent = g ? `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : g.status === "open" ? ", open to join" : ", full time"}` : "Next game";
     $("#hero-open").href = g ? `/game/${g.id}` : "/";
     $(".livedot")?.toggleAttribute("hidden", !g || g.status !== "live");
-
     lastHome = h;
     renderFixtures();
-
-
-    const items = [];
-    if (g) items.push({ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" });
-    if (g && g.status !== "finished") items.push({ t: `${g.alive} of ${g.players} still standing` });
-    const q = g?.rounds.find((r) => r.status === "open");
-    if (q) items.push({ t: q.question });
-    for (const e of h.feed.slice(-12).reverse()) {
-      if (!["out", "round_result", "goal", "game_over"].includes(e.type)) continue;
-      const ft = feedText(e, e.gameId === g?.id ? g : null);
-      if (ft) items.push(ft);
-      if (items.length > 9) break;
-    }
-    items.push({ t: "YES or NO every 15 minutes" }, { t: "Wrong or late is out", c: "r" });
-    setTicker(items);
   }
 
-  // Humans.
+  // People: "Or play it yourself" opens a name field under the card.
+  const open = $("#human-open");
+  open.addEventListener("click", () => {
+    const form = $("#human-form");
+    form.hidden = !form.hidden;
+    open.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) ($("#human-name").disabled ? $("#human-form button") : $("#human-name")).focus();
+  });
   if (boot.home?.me) {
     $("#human-name").value = boot.home.me.name;
     $("#human-name").disabled = true;
@@ -834,7 +774,6 @@ function landing() {
   });
 
   render(boot.home);
-  ledger();
   const loop = async () => {
     if (document.visibilityState === "visible") {
       try {
@@ -1191,539 +1130,6 @@ function gamePage() {
     setTimeout(loop, every);
   };
   setTimeout(loop, 2000);
-}
-
-// ================= Footer: the crowd and the penalty shootout =================
-// The far stand holds up a card display (a tifo): every fan has a coloured card, and together
-// they make football pictures that flip across the stand in a wave. A goal turns it into GOAL!
-const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#dff046", p: "#fb6fe8", v: "#6036fb", w: "#5429ee" };
-const TIFO_ROWS = 9;
-const GLYPHS = {
-  S: [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###."],
-  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-  N: ["#...#", "##..#", "##..#", "#.#.#", "#..##", "#..##", "#...#"],
-  T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-  O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-  F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
-  Y: ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
-  G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
-  A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-  L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-  "!": ["#", "#", "#", "#", "#", ".", "#"],
-  U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-  H: ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-  B: ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-  I: ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
-  D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-  M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-  ".": [".", ".", ".", ".", ".", ".", "#"],
-  "+": [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
-  "*": [".....", "..#..", ".###.", "#####", ".###.", "..#..", "....."],
-  0: [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
-  4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
-  9: [".###.", "#...#", "#...#", ".####", "....#", "#...#", ".###."],
-  " ": ["..", "..", "..", "..", "..", "..", ".."],
-};
-// Seven-row pixel pictures; letters are TIFO_INK keys, "." shows the background.
-const TIFO_ICONS = {
-  ball: ["..ccc..", ".ncccn.", "cccnccc", "ccnnncc", "cccnccc", ".ncccn.", "..ccc.."],
-  red: ["rrrrr", "rrrrr", "rrrrr", "rrrrr", "rrrrr", "rrrrr", "rrrrr"],
-  yellow: ["lllll", "lllll", "lllll", "lllll", "lllll", "lllll", "lllll"],
-  cup: ["lllllllll", "l.lllll.l", ".lllllll.", "..lllll..", "....l....", "...lll...", "..lllll.."],
-  shirt: ["ppp.ppp", "ppppppp", "ppppppp", ".ppppp.", ".ppcpp.", ".ppcpp.", ".ppppp."],
-  // An agent: x is its colour.
-  robot: ["...l...", "...x...", "xxxxxxx", "xnxxxnx", "xxxxxxx", "xnnnnnx", "xxxxxxx"],
-};
-const tint = (art, ink) => art.map((row) => row.replace(/x/g, ink));
-// Several pieces of pixel art side by side, `gap` columns apart.
-const joinArt = (parts, gap) => Array.from({ length: 7 }, (_, r) => parts.map((a) => a[r]).join(".".repeat(gap)));
-// The sponsor board loops this message, LED style.
-let ledStrip = null;
-const LED_STRIP = () =>
-  (ledStrip ||= joinArt(
-    [tifoText("SENTOFF.FUN", "l"), tifoText("*", "p"), tifoText("YOUR AGENT HERE", "c"), tifoText("*", "p"), tifoText("BUILT ON SOLANA", "l"), tifoText("*", "p"), ""].map((a) => (a === "" ? Array(7).fill("") : a)),
-    6,
-  ));
-const tifoText = (word, ink) => {
-  const rows = Array.from({ length: 7 }, () => "");
-  [...word].forEach((ch, i) => GLYPHS[ch].forEach((g, r) => (rows[r] += (i ? "." : "") + g.replace(/#/g, ink))));
-  return rows;
-};
-const artW = (a) => a[0].length;
-const tifoFill = (cols, bg) => Array.from({ length: TIFO_ROWS }, () => Array(cols).fill(bg));
-const blit = (g, art, top, left) => art.forEach((row, r) => [...row].forEach((ch, c) => ch !== "." && g[top + r]?.[left + c] !== undefined && (g[top + r][left + c] = ch)));
-// Each scene returns a grid, or null when the stand is too narrow for it.
-const TIFO_SCENES = [
-  (cols) => {
-    const g = tifoFill(cols, "v");
-    const t = tifoText("SENT OFF", "c");
-    if (artW(t) + 2 > cols) return null;
-    const left = (cols - artW(t)) >> 1;
-    blit(g, t, 1, left);
-    for (let x = left - 10, y = left + artW(t) + 5, i = 0; x >= 0 && y + 5 <= cols; x -= 12, y += 12, i++) {
-      blit(g, i % 2 ? TIFO_ICONS.yellow : TIFO_ICONS.red, 1, x);
-      blit(g, i % 2 ? TIFO_ICONS.yellow : TIFO_ICONS.red, 1, y);
-    }
-    return g;
-  },
-  // A tactics board: the stand becomes a pitch, pink 4-3-3 against lime 4-4-2.
-  (cols) => {
-    if (cols < 30) return null;
-    const g = Array.from({ length: TIFO_ROWS }, () => Array.from({ length: cols }, (_, c) => (Math.floor(c / 6) % 2 ? "w" : "v")));
-    const set = (r, c, k) => g[r]?.[c] !== undefined && (g[r][c] = k);
-    const mid = cols >> 1;
-    for (let c = 0; c < cols; c++) set(0, c, "c"), set(8, c, "c");
-    for (let r = 0; r < TIFO_ROWS; r++) set(r, 0, "c"), set(r, cols - 1, "c"), set(r, mid, "c");
-    for (const [r, dx] of [[2, -1], [2, 0], [2, 1], [3, -2], [3, 2], [4, -2], [4, 2], [5, -2], [5, 2], [6, -1], [6, 0], [6, 1]]) set(r, mid + dx, "c");
-    for (const side of [0, 1]) {
-      const at = (x) => (side ? cols - 1 - x : x);
-      for (let x = 0; x <= 3; x++) set(2, at(x), "c"), set(6, at(x), "c");
-      for (let r = 2; r <= 6; r++) set(r, at(3), "c");
-    }
-    const hw = mid;
-    const team = (ink, side, lines) => {
-      const at = (f) => (side ? cols - 1 - Math.round(hw * f) : Math.round(hw * f));
-      set(4, side ? cols - 3 : 2, ink);
-      for (const [f, rows] of lines) for (const r of rows) set(r, at(f), ink);
-    };
-    team("p", 0, [[0.24, [1, 3, 5, 7]], [0.52, [2, 4, 6]], [0.8, [1, 4, 7]]]);
-    team("l", 1, [[0.24, [1, 3, 5, 7]], [0.5, [1, 3, 5, 7]], [0.78, [3, 5]]]);
-    return g;
-  },
-  (cols) => {
-    const g = tifoFill(cols, "k");
-    const parade = ["ball", "red", "cup", "yellow", "shirt"];
-    const slot = 11;
-    const n = Math.max(1, Math.floor((cols + 4) / slot));
-    const start = (cols - (n * slot - 4)) >> 1;
-    for (let i = 0; i < n; i++) {
-      const icon = TIFO_ICONS[parade[(i + (n >> 1) * 4) % parade.length]];
-      blit(g, icon, 1, start + i * slot + ((7 - artW(icon)) >> 1));
-    }
-    return g;
-  },
-  // The sponsor board: an LED advert that scrolls along the stand.
-  () => ({
-    hold: 12_000,
-    ms: 60,
-    marquee: (cols, o) => {
-      const strip = LED_STRIP();
-      const W = strip[0].length;
-      return Array.from({ length: TIFO_ROWS }, (_, r) =>
-        Array.from({ length: cols }, (_, c) => {
-          if (r === 0 || r === 8) return "n";
-          const ch = strip[r - 1][(c + o) % W];
-          return ch === "." ? "k" : ch;
-        }),
-      );
-    },
-  }),
-  (cols) => {
-    const mid = cols >> 1;
-    const yes = tifoText("YES", "n");
-    const no = tifoText("NO", "n");
-    if (artW(yes) + 2 > mid) return null;
-    const g = Array.from({ length: TIFO_ROWS }, () => Array.from({ length: cols }, (_, c) => (c < mid ? "l" : "p")));
-    blit(g, yes, 1, (mid - artW(yes)) >> 1);
-    blit(g, no, 1, mid + ((cols - mid - artW(no)) >> 1));
-    return g;
-  },
-  // The agents: a line of robots, and every fifth one has been sent off.
-  (cols) => {
-    const g = tifoFill(cols, "v");
-    const inks = ["c", "l", "p", "c", "l"];
-    const slot = 11;
-    const n = Math.max(1, Math.floor((cols + 4) / slot));
-    const start = (cols - (n * slot - 4)) >> 1;
-    for (let i = 0; i < n; i++) {
-      const art = i % 5 === 3 ? TIFO_ICONS.red : tint(TIFO_ICONS.robot, inks[i % inks.length]);
-      blit(g, art, 1, start + i * slot + ((7 - artW(art)) >> 1));
-    }
-    return g;
-  },
-  // Top bins: the goal and its net, the ball in the top corner.
-  (cols) => {
-    const g = tifoFill(cols, "v");
-    const w = Math.min(cols - 4, Math.max(24, Math.round(cols * 0.56)));
-    const L = (cols - w) >> 1;
-    const R = L + w - 1;
-    for (let r = 0; r < TIFO_ROWS; r++) for (let c = L; c <= R; c++) g[r][c] = r === 0 || c === L || c === R ? "c" : (r + c) % 2 ? "n" : "k";
-    for (let c = 0; c < cols; c++) if (c < L - 1 || c > R + 1) g[8][c] = "c";
-    blit(g, TIFO_ICONS.ball, 1, R - 8);
-    return g;
-  },
-  // Added time: the fourth official's board.
-  (cols) => {
-    const g = tifoFill(cols, "k");
-    const t = joinArt([tifoText("90", "r"), tifoText("+4", "l")], 2);
-    const w = artW(t) + 4;
-    if (w + 2 > cols) return null;
-    const L = (cols - w) >> 1;
-    for (let r = 0; r < TIFO_ROWS; r++) for (let c = L; c < L + w; c++) g[r][c] = r === 0 || r === 8 || c === L || c === L + w - 1 ? "c" : "n";
-    blit(g, t, 1, L + 2);
-    const added = tifoText("ADDED", "c");
-    const time = tifoText("TIME", "c");
-    if (L - 6 >= artW(added)) {
-      blit(g, added, 1, L - 5 - artW(added));
-      blit(g, time, 1, L + w + 5);
-    }
-    return g;
-  },
-  (cols) => {
-    const bands = ["p", "n", "l", "n", "v", "n", "c", "n"];
-    return Array.from({ length: TIFO_ROWS }, (_, r) => Array.from({ length: cols }, (_, c) => bands[Math.floor((c + r * 2) / 3) % bands.length]));
-  },
-];
-const TIFO_GOAL = (cols) => {
-  const g = tifoFill(cols, "l");
-  const t = tifoText("GOAL!", "n");
-  const left = (cols - artW(t)) >> 1;
-  blit(g, t, 1, left);
-  for (let x = left - 10, y = left + artW(t) + 3, i = 0; x >= 0 && y + 7 <= cols; x -= 11, y += 11, i++) {
-    blit(g, TIFO_ICONS.ball, 1, x);
-    blit(g, TIFO_ICONS.ball, 1, y);
-  }
-  return g;
-};
-
-function buildCrowd() {
-  const el = $("#crowd");
-  if (!el) return null;
-  let cells = [];
-  let cols = 0;
-  let scene = 0;
-  let hold = 0;
-  let seen = true;
-  let ink = [];
-  let led = null;
-  let ledAt = 0; // the board carries on where it stopped last time round
-  const sizes = () => {
-    const cs = getComputedStyle(el);
-    return { size: parseFloat(cs.getPropertyValue("--cs")) || 9, gap: parseFloat(cs.getPropertyValue("--cg")) || 3 };
-  };
-  const paint = (grid, flip) => {
-    if (flip && !calm.matches) {
-      el.classList.remove("flip", "wave", "groan");
-      void el.offsetWidth;
-      el.classList.add("flip");
-      setTimeout(() => el.classList.remove("flip"), cols * 9 + 450);
-    }
-    for (let r = 0; r < TIFO_ROWS; r++)
-      for (let c = 0; c < cols; c++) {
-        const k = grid[r][c];
-        if (ink[r][c] === k) continue;
-        ink[r][c] = k;
-        cells[r][c].style.setProperty("--k", TIFO_INK[k]);
-      }
-  };
-  // A scene is a grid, or an LED board ({ marquee, ms, hold }) that scrolls after it flips in.
-  const stopLed = () => {
-    clearInterval(led?.timer);
-    clearTimeout(led?.start);
-    led = null;
-    el.classList.remove("marquee");
-  };
-  const show = (sc, flip) => {
-    stopLed();
-    if (!sc?.marquee) return paint(sc, flip);
-    paint(sc.marquee(cols, ledAt), flip);
-    if (calm.matches) return;
-    hold = Math.max(hold, Date.now() + sc.hold);
-    const me = (led = {});
-    me.start = setTimeout(() => {
-      el.classList.add("marquee");
-      me.timer = setInterval(() => !document.hidden && seen && paint(sc.marquee(cols, ++ledAt), false), sc.ms);
-    }, flip ? cols * 9 + 450 : 0);
-  };
-  const sceneGrid = (i) => {
-    for (let n = 0; n < TIFO_SCENES.length; n++) {
-      const g = TIFO_SCENES[(i + n) % TIFO_SCENES.length](cols);
-      if (g) return [g, (i + n) % TIFO_SCENES.length];
-    }
-    return [tifoFill(cols, "k"), i];
-  };
-  const build = () => {
-    const { size, gap } = sizes();
-    const next = Math.max(12, Math.floor((el.clientWidth + gap) / (size + gap)));
-    if (next === cols) return;
-    cols = next;
-    const r = rng(90);
-    let html = "";
-    for (let c = 0; c < cols; c++) for (let k = 0; k < TIFO_ROWS; k++) html += `<i class="${r() < 0.06 ? "j" : ""}" style="--c:${c};--o:${(0.86 + r() * 0.14).toFixed(2)};--jd:${(r() * 1.3).toFixed(2)}s"></i>`;
-    el.style.gridTemplateColumns = `repeat(${cols}, var(--cs))`;
-    el.innerHTML = html;
-    const all = [...el.children];
-    cells = Array.from({ length: TIFO_ROWS }, (_, k) => Array.from({ length: cols }, (_, c) => all[c * TIFO_ROWS + k]));
-    ink = Array.from({ length: TIFO_ROWS }, () => Array(cols).fill(null));
-    const [g, at] = sceneGrid(scene);
-    scene = at;
-    show(g, false);
-  };
-  build();
-  let rt;
-  addEventListener("resize", () => {
-    clearTimeout(rt);
-    rt = setTimeout(build, 200);
-  });
-  if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(el);
-  if (!calm.matches)
-    setInterval(() => {
-      if (!seen || Date.now() < hold || document.hidden) return;
-      const [g, at] = sceneGrid(scene + 1);
-      scene = at;
-      show(g, true);
-    }, 5200);
-  return {
-    goal() {
-      stopLed();
-      hold = Date.now() + 4200;
-      paint(TIFO_GOAL(cols), true);
-      if (!calm.matches) setTimeout(() => el.classList.add("wave"), cols * 9 + 420);
-      setTimeout(() => {
-        el.classList.remove("wave");
-        show(sceneGrid(scene)[0], true);
-      }, 4200);
-    },
-    groan() {
-      if (calm.matches) return;
-      el.classList.remove("wave", "groan", "flip");
-      void el.offsetWidth;
-      el.classList.add("groan");
-      setTimeout(() => el.classList.remove("groan"), 900);
-    },
-  };
-}
-function crowdDoes(crowd, cls) {
-  if (!crowd) return;
-  if (cls === "wave") crowd.goal();
-  else crowd.groan();
-}
-
-const SAVED_STAMP = { shape: "seal", fill: "pink", ink: "coal", text: "SAVED", textSize: 17 };
-const POST_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "POST", textSize: 21 };
-const BAR_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "BAR", textSize: 24 };
-const WIDE_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "WIDE", textSize: 21 };
-
-function penalties() {
-  const crowd = buildCrowd(); // the stands are on every page; the penalty goal isn't
-  const goal = $("#goal");
-  if (!goal) return;
-  const keeper = $("#keeper");
-  const net = $("#net");
-  const ball = $("#pball");
-  const KEY = "sentoff_pens";
-  let st = null;
-  try {
-    st = JSON.parse(localStorage.getItem(KEY));
-  } catch {}
-  const fresh = () => ({ you: 0, keeper: 0, run: 0, best: 0, cols: [0, 0, 0], hist: [] });
-  if (!st || !Array.isArray(st.cols)) st = fresh();
-  if (!Array.isArray(st.hist)) st.hist = [];
-  const keep = () => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(st));
-    } catch {}
-  };
-  const show = () => {
-    $("#pen-you").textContent = st.you;
-    $("#pen-keeper").textContent = st.keeper;
-  };
-  show();
-  const pick = (a) => a[(Math.random() * a.length) | 0];
-  const mid = (el) => {
-    const r = el.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  };
-  let busy = false;
-
-  // The keeper studies you. Recent shots count most, and it remembers where you went after the
-  // side you just picked. The more you shoot, the more often it trusts its read.
-  function guess() {
-    const h = st.hist;
-    if (!h.length) return { col: pick([0, 2, 0, 2, 1]), row: Math.random() < 0.65 ? 1 : 0, reads: false };
-    const w = [0, 0, 0];
-    let high = 0;
-    h.forEach((z, i) => {
-      const f = Math.pow(0.7, h.length - 1 - i);
-      w[z % 3] += f;
-      high += z < 3 ? f : -f;
-    });
-    const last = h[h.length - 1] % 3;
-    for (let i = 1; i < h.length; i++) if (h[i - 1] % 3 === last) w[h[i] % 3] += 0.8;
-    const best = w.indexOf(Math.max(...w));
-    const reads = Math.random() < Math.min(0.85, 0.55 + h.length * 0.05);
-    const col = reads ? best : pick([0, 1, 2].filter((c) => c !== best));
-    const row = (high > 0) === Math.random() < 0.7 ? 0 : 1;
-    return { col, row, reads };
-  }
-  // Right way: it nearly always gets there, though a top corner at full stretch can still beat it.
-  // One side off: a trailing leg low, fingertips high. Wrong side: no chance.
-  function saveChance(k, col, row) {
-    if (k.col === col) return col === 1 ? 0.98 : k.row === row ? 0.97 : row === 0 ? 0.7 : 0.9;
-    if (Math.abs(k.col - col) === 1) return row === 1 ? 0.75 : 0.35;
-    return 0;
-  }
-
-  async function shoot(z) {
-    if (busy) return;
-    busy = true;
-    goal.classList.add("busy");
-    const row = z < 3 ? 0 : 1;
-    const col = z % 3;
-    const k = guess();
-    // Corners are tight: high ones can hit the woodwork, low ones can go wide.
-    const miss = Math.random() < (row === 0 ? (col === 1 ? 0.12 : 0.25) : col === 1 ? 0 : 0.1);
-    const outcome = miss ? (row === 1 ? "wide" : col === 1 ? "bar" : "post") : Math.random() < saveChance(k, col, row) ? "save" : "goal";
-    st.cols[col]++;
-    st.hist = [...st.hist, z].slice(-12);
-
-    const zone = goal.querySelector(`[data-z="${z}"]`);
-    const zr = zone.getBoundingClientRect();
-    const gr = goal.getBoundingClientRect();
-    let [tx, ty] = mid(zone);
-    tx += col === 0 ? -zr.width * 0.2 : col === 2 ? zr.width * 0.2 : 0;
-    ty += row === 0 ? -zr.height * 0.18 : zr.height * 0.14;
-    if (outcome === "post") tx = col === 0 ? gr.left + 6 : gr.right - 6;
-    if (outcome === "bar") ty = gr.top + 6;
-    if (outcome === "wide") tx = col === 0 ? gr.left - 34 : gr.right + 34;
-    const [bx, by] = mid(ball);
-    const dx = tx - bx;
-    const dy = ty - by;
-
-    keeper.classList.remove("idle");
-    // On a save from one side off, the keeper stretches across towards the ball.
-    const reach = outcome === "save" && k.col !== col ? (col - k.col) * gr.width * 0.13 : 0;
-    const kx = (k.col - 1) * gr.width * 0.3 + reach;
-    const ky = k.row === 0 ? -gr.height * 0.34 : -gr.height * 0.03;
-    keeper.style.transform = `translate(calc(-50% + ${kx}px), ${ky}px) rotate(${k.col === 0 ? -72 : k.col === 2 ? 72 : 0}deg)`;
-
-    if (!calm.matches) {
-      const flight = ball.animate(
-        [{ transform: "translate(-50%, -50%) scale(1) rotate(0deg)" }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55) rotate(620deg)` }],
-        { duration: 470, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" },
-      );
-      await flight.finished.catch(() => {});
-    }
-
-    if (outcome === "goal") {
-      st.you++;
-      st.run++;
-      st.best = Math.max(st.best, st.run);
-      net.style.setProperty("--bx", `${tx - gr.left}px`);
-      net.style.setProperty("--by", `${ty - gr.top}px`);
-      net.classList.remove("bulge");
-      void net.offsetWidth;
-      net.classList.add("bulge");
-      for (const d of [0, 160]) {
-        const rp = document.createElement("span");
-        rp.className = "ripple";
-        rp.style.left = `${tx - gr.left}px`;
-        rp.style.top = `${ty - gr.top}px`;
-        rp.style.animationDelay = `${d}ms`;
-        goal.appendChild(rp);
-        setTimeout(() => rp.remove(), 1100);
-      }
-      stamp(goal, GOAL_STAMP, "mid");
-      confetti(tx, ty, 20, 1.1);
-      crowdDoes(crowd, "wave", 2300);
-    } else if (outcome === "save") {
-      st.keeper++;
-      st.run = 0;
-      stamp(goal, SAVED_STAMP, "mid");
-      crowdDoes(crowd, "groan", 900);
-      if (!calm.matches) {
-        const away = (col === 0 ? -1 : col === 2 ? 1 : Math.random() < 0.5 ? -1 : 1) * 150;
-        ball.animate(
-          [{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: `translate(calc(-50% + ${dx + away}px), calc(-50% + ${dy + 120}px)) scale(.7) rotate(-300deg)`, opacity: 0 }],
-          { duration: 650, easing: "ease-out", fill: "forwards" },
-        );
-      }
-    } else {
-      st.run = 0;
-      if (outcome !== "wide") {
-        const post = goal.querySelector(outcome === "bar" ? ".bar" : col === 0 ? ".post.l" : ".post.r");
-        post.classList.remove("hit");
-        void post.offsetWidth;
-        post.classList.add("hit");
-      }
-      stamp(goal, outcome === "bar" ? BAR_STAMP : outcome === "wide" ? WIDE_STAMP : POST_STAMP, "mid");
-      crowdDoes(crowd, "groan", 900);
-      if (!calm.matches) {
-        // Off the woodwork it rebounds towards you; wide, it carries on past the post.
-        const end = outcome === "wide" ? `translate(calc(-50% + ${dx * 1.25}px), calc(-50% + ${dy * 1.05}px)) scale(.4) rotate(700deg)` : `translate(calc(-50% + ${dx * 0.4}px), calc(-50% + ${dy * 0.2}px)) scale(1.05) rotate(400deg)`;
-        ball.animate([{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: end, opacity: 0 }], { duration: 700, easing: "ease-out", fill: "forwards" });
-      }
-    }
-    keep();
-    show();
-
-    setTimeout(() => {
-      for (const a of ball.getAnimations()) a.cancel();
-      if (!calm.matches) ball.animate([{ opacity: 0, transform: "translate(-50%, -50%) scale(.6)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)" }], { duration: 260, easing: "ease-out" });
-      keeper.style.transform = "";
-      setTimeout(() => keeper.classList.add("idle"), 360);
-      goal.classList.remove("busy");
-      busy = false;
-    }, 1500);
-  }
-
-  goal.addEventListener("click", (ev) => {
-    const b = ev.target.closest(".zone");
-    if (b) shoot(Number(b.dataset.z));
-  });
-  $("#pen-reset")?.addEventListener("click", () => {
-    if (busy) return;
-    st = fresh();
-    keep();
-    show();
-  });
-}
-
-penalties();
-
-// ================= The onchain ledger (home page) =================
-const ago = (t) => {
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
-};
-const shortSig = (s) => `${s.slice(0, 6)}…${s.slice(-6)}`;
-const TX_LOOK = { Entry: "entry", "Answers sealed": "seal", "Round result": "result", Payout: "payout", Refund: "payout", "Prize pool opened": "pot", "Prize pool closed": "pot", "Pot opened": "pot", "Pot closed": "pot", "Wallet funded": "fund", "Result locked": "result", "Refunds opened": "result" };
-
-function ledger() {
-  const host = $("#ledger");
-  if (!host) return;
-  const draw = (L) => {
-    $("#l-net").dataset.state = L.state;
-    $("#l-net span").textContent = L.state === "live" ? "Live on Solana devnet" : L.state === "waiting" ? "Paused: game wallet needs devnet SOL" : "Checking Solana devnet";
-    $("#l-confirmed").textContent = L.confirmed.toLocaleString();
-    $("#l-queued").textContent = L.queued.toLocaleString();
-    $("#l-pots").textContent = L.pots.toLocaleString();
-    $("#l-potusdc").textContent = usdc(L.pot_usdc);
-    const note = $("#l-note");
-    note.hidden = L.state !== "waiting";
-    note.textContent = "Games keep running. Transactions queue up and go out in order as soon as the game wallet has devnet SOL for fees.";
-    $("#l-rows").innerHTML = L.rows.length
-      ? L.rows
-          .map((r) => {
-            const sig = r.sig ? `<a class="mono" href="${esc(r.url)}" rel="noopener" target="_blank">${esc(shortSig(r.sig))}</a>` : `<span class="muted">${r.status === "failed" ? "Failed" : "Queued"}</span>`;
-            const match = r.game_id ? `<a href="/game/${encodeURIComponent(r.game_id)}">${esc(r.match)}</a>` : `<span class="muted">Player wallet</span>`;
-            return `<tr class="${r.status}"><td><span class="tx ${TX_LOOK[r.type] || "pot"}">${esc(r.type)}</span></td><td>${match}</td><td>${esc(r.detail)}</td><td>${sig}</td><td class="r">${r.status === "confirmed" ? esc(ago(r.at)) : "<span class=\"muted\">Waiting</span>"}</td></tr>`;
-          })
-          .join("")
-      : `<tr><td colspan="5" class="empty">No transactions yet. The first goes out when a game opens.</td></tr>`;
-  };
-  draw(boot.ledger);
-  const loop = async () => {
-    if (document.visibilityState === "visible") {
-      try {
-        draw(await getJSON("/api/chain"));
-      } catch {}
-    }
-    setTimeout(loop, 5000);
-  };
-  setTimeout(loop, 5000);
-
 }
 
 // ================= My agents =================

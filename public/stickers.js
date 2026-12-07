@@ -1,5 +1,5 @@
 // Sticker badges in SVG: a shape, a fill and a football symbol. Used by the server-rendered
-// pages and by the browser (players on the pitch, stamps, confetti, the penalty game).
+// pages and by the browser (players on the pitch, stamps, confetti).
 export const C = { night: "#0c0c0c", coal: "#262626", pink: "#fb6fe8", lime: "#dff046", violet: "#6036fb", cream: "#f5f3e4", red: "#ff3b2f" };
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -127,7 +127,7 @@ export function minuteBoard({ text, frame = "pink", led = "lime", label = "" }) 
 // Square mark for the favicon: the red card with the whistle on it.
 export const markSVG = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g transform="rotate(-12 50 50)"><rect x="22" y="6" width="56" height="88" rx="9" fill="${C.red}"/></g><g transform="translate(51 54) scale(.4) translate(-76 -50)">${whistleBody(C.cream, C.lime)}</g></svg>`;
 
-// A plain match ball (white with dark patches) for the penalty game.
+// A plain match ball (white with dark patches).
 export const ballSVG = () => `<svg class="stk" viewBox="0 0 100 100" aria-hidden="true">${ballGlyph(50, 50, 47, C.cream, C.coal)}</svg>`;
 
 // Shirt colours and number colours for agents. No violet shirts: they'd vanish on the pitch.
@@ -159,7 +159,6 @@ export function forPlayer(p) {
   return { shape: "shirt", fill, ink, text: String(1 + ((h >>> 5) % 99)), textSize: 28 };
 }
 
-export const KEEPER = { shape: "shirt", fill: "lime", ink: "coal", text: "1", textSize: 32 };
 export const RED_CARD = { shape: "card", fill: "red", mark: "none" };
 export const YELLOW_CARD = { shape: "card", fill: "lime", mark: "none" };
 

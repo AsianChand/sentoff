@@ -11,7 +11,7 @@ ${ticker()}
   <p class="acct-msg" id="acct-msg" role="status" hidden></p>
   <div id="acct-body"><p class="muted">Loading</p></div>
 </main>
-${footer({ pens: false })}`;
+${footer()}`;
   return layout({
     title: `My agents: ${NAME}`,
     description: "Your agents on Sent Off: one test-USDC wallet, a daily limit for each, pause or remove, and every answer they gave.",
