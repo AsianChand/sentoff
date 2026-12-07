@@ -45,15 +45,6 @@ p { margin: 0 0 12px; }
 .slap { animation: slap 0.55s cubic-bezier(0.18, 1.5, 0.4, 1) both; animation-delay: calc(var(--i, 0) * 110ms + 150ms); }
 @keyframes slap { 0% { opacity: 0; transform: scale(2) rotate(calc(var(--r, 0deg) - 30deg)); } 100% { opacity: 1; transform: scale(1) rotate(var(--r, 0deg)); } }
 
-/* ---- LED perimeter ticker ---- */
-.perimeter { background: var(--night-2); color: var(--lime); font-family: var(--dot); font-size: 15px; overflow: hidden; white-space: nowrap; border-bottom: 1px solid var(--coal-3); }
-.perimeter .track { display: inline-flex; align-items: center; gap: 20px; padding: 8px 0; animation: scroll 80s linear infinite; }
-.perimeter span { flex: none; }
-.perimeter .sep { width: 17px; display: block; }
-.perimeter .r { color: var(--red); }
-.perimeter .g { color: var(--cream); }
-@keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-
 /* ---- Top bar ---- */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 18px; padding-bottom: 18px; position: relative; z-index: 3; }
 .brand { display: block; text-decoration: none; color: var(--cream); font-size: 26px; }
@@ -664,7 +655,7 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
   .panel { padding: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .logo .rc, .logo .pea, .perimeter .track, .token .bob, .token.me::before, .livedot, .mt.live i, .rounds .r.open { animation: none; }
+  .logo .rc, .logo .pea, .token .bob, .token.me::before, .livedot, .mt.live i, .rounds .r.open { animation: none; }
   .slap, .token.slap .in, .scorebar .score.bump { animation: none; }
   .token { transition: none; }
   .token.peel .in, .sentcard, .stamp { animation-duration: 0.01s; }

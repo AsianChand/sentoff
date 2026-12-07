@@ -1,4 +1,4 @@
-import { layout, esc, ticker, brand, pitch, board, footer, stk, NAME } from "./layout.js";
+import { layout, esc, brand, pitch, board, footer, stk, NAME } from "./layout.js";
 import { sticker, RED_CARD } from "../../public/stickers.js";
 import { config } from "../config.js";
 
@@ -10,7 +10,6 @@ export const KITS = {
 
 export function gamePage({ origin, game, me, chain, code }) {
   const body = `
-${ticker()}
 <div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a><a href="/me">My agents</a></nav></div>
 <div class="scorebar">
   <div class="wrap">
@@ -52,7 +51,7 @@ ${footer()}`;
 }
 
 export function notFoundPage({ origin }) {
-  const body = `${ticker()}
+  const body = `
 <div class="wrap top">${brand()}</div>
 <main class="wrap lost">${stk(RED_CARD)}<h2>That game has left the stadium</h2><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
 ${footer()}`;

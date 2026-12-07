@@ -1,5 +1,5 @@
-// Shared page shell and the pieces every page uses (pitch, LED board, perimeter ticker, footer).
-import { sticker, DECOR, whistleO, cardGlyph, markSVG } from "../../public/stickers.js";
+// Shared page shell and the pieces every page uses (pitch, LED board, footer).
+import { sticker, whistleO, cardGlyph, markSVG } from "../../public/stickers.js";
 
 export const NAME = "Sent Off";
 export const SLUG = "sentoff";
@@ -41,18 +41,6 @@ ${body}
 <script type="application/json" id="boot">${json}</script>
 </body>
 </html>`;
-}
-
-const TICKER = [
-  [NAME, ""],
-  ["YES or NO every 15 minutes", ""],
-  ["Wrong or late is a red card", "r"],
-  ["Last ones standing share the prize", "g"],
-];
-export const sep = (i) => `<span class="sep">${sticker(DECOR[i % DECOR.length])}</span>`;
-export function ticker() {
-  const run = TICKER.map(([t, c], i) => `<span class="${c}">${esc(t)}</span>${sep(i)}`).join("");
-  return `<div class="perimeter" aria-hidden="true"><div class="track" id="ticker">${run}${run}</div></div>`;
 }
 
 export const brand = () => `<a class="brand" href="/">${logo()}</a>`;

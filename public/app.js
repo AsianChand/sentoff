@@ -593,18 +593,6 @@ function makeBoard(el, { ghost } = {}) {
   };
 }
 
-// ---------- perimeter ticker ----------
-let tickerKey = "";
-function setTicker(items) {
-  const el = $("#ticker");
-  if (!el || !items.length) return;
-  const key = items.map((i) => i.t).join("|");
-  if (key === tickerKey) return;
-  tickerKey = key;
-  const run = items.map((i, k) => `<span class="${i.c === "y" ? "" : i.c || ""}">${esc(i.t)}</span><span class="sep">${sticker(DECOR[k % DECOR.length])}</span>`).join("");
-  el.innerHTML = run + run;
-}
-
 // ---------- feed text ----------
 function feedText(e, g) {
   const side = (s) => (g ? sideName(g, s) : `the ${s} team`);
@@ -1106,11 +1094,6 @@ function gamePage() {
     celebrate();
     renderSend();
     renderChain();
-    const items = [{ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" }, { t: `${g.alive} of ${g.players} still standing` }];
-    const q = g.rounds.find((r) => r.status === "open");
-    if (q) items.push({ t: q.question });
-    for (const i of feed.filter((i) => i.c === "r" || i.c === "g").slice(0, 6)) items.push(i);
-    setTicker(items);
   }
 
   async function refresh() {
