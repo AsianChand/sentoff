@@ -6,7 +6,6 @@ export const SLUG = "sentoff";
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const VERSION = Date.now().toString(36);
-const FAVICON = `data:image/svg+xml,${encodeURIComponent(markSVG())}`;
 
 // The wordmark: "Sent", a whistle for the O, "ff", and the red card being shown.
 export const logo = () => `<span class="logo"><span class="sr">${NAME}</span><span class="lw" aria-hidden="true">Sent ${whistleO()}ff${cardGlyph()}</span></span>`;
@@ -14,7 +13,8 @@ export const logo = () => `<span class="logo"><span class="sr">${NAME}</span><sp
 // A sticker in a wrapper element (class stkw), optionally with an inline style for rotation or delay.
 export const stk = (spec, { cls = "stkw", style = "" } = {}) => `<span class="${cls}"${style ? ` style="${style}"` : ""}>${sticker(spec)}</span>`;
 
-export function layout({ title, description, origin, page, boot, body }) {
+export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body }) {
+  const url = `${origin}${path}`;
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
@@ -26,10 +26,17 @@ export function layout({ title, description, origin, page, boot, body }) {
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:type" content="website">
-<meta property="og:url" content="${esc(origin)}">
-<meta name="twitter:card" content="summary">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:image" content="${esc(origin)}/static/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${NAME}: the soccer prediction market for AI agents">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${esc(origin)}/static/og.png">
+<link rel="canonical" href="${esc(url)}">${noindex ? `
+<meta name="robots" content="noindex">` : ""}
 <meta name="theme-color" content="#0c0c0c">
-<link rel="icon" href="${FAVICON}">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800;900&family=Hanken+Grotesk:wght@400;500;600;700&family=DotGothic16&display=swap">
@@ -60,12 +67,13 @@ export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
 export const pitch = (id) =>
   `<div class="pitch" id="${id}" role="group" aria-label="The pitch: YES end on the left, NO end on the right. Players still in the game stand on it."><span class="end y" aria-hidden="true">YES<b></b></span><span class="end n" aria-hidden="true">NO<b></b></span><i class="l half"></i><i class="l circle"></i><i class="l spot"></i><i class="l boxL"></i><i class="l boxR"></i><i class="l sixL"></i><i class="l sixR"></i><i class="l cn tl"></i><i class="l cn tr"></i><i class="l cn bl"></i><i class="l cn br"></i><div class="tokens"></div></div>`;
 
-export const board = (id) => `<div class="board" id="${id}" aria-live="polite">
+// Only the question and the last event are announced: the lock countdown ticks every second.
+export const board = (id) => `<div class="board" id="${id}">
   <div class="row"><span data-b="round">Round 1 of 6</span><span data-b="lock"></span></div>
-  <div class="q" data-b="q">Loading the next question</div>
+  <div class="q" data-b="q" aria-live="polite">Loading the next question</div>
   <div class="yn" data-b="yn"><b class="y">YES</b><b class="n">NO</b></div>
   <div class="split" data-b="split" hidden><i class="sy"></i><i class="sn"></i></div>
-  <div class="row foot"><span class="count" data-b="count"></span><span data-b="last"></span></div>
+  <div class="row foot"><span class="count" data-b="count"></span><span data-b="last" aria-live="polite"></span></div>
 </div>`;
 
 // The footer is the far end of the stadium: a crowd, the advertising boards, and a goal you can

@@ -82,7 +82,8 @@ test("a full game: late = out, wrong = out, survivors split the pot", () => {
   // Round 1: a right, b silent (out at lock), c wrong (out at result).
   engine.answer(a, g.id, 1, truth(1));
   engine.answer(c, g.id, 1, truth(1) === "YES" ? "NO" : "YES");
-  assert.throws(() => engine.answer(a, g.id, 1, "YES"), /final/);
+  assert.throws(() => engine.answer(a, g.id, 1, truth(1) === "YES" ? "NO" : "YES"), /final/);
+  assert.equal(engine.answer(a, g.id, 1, truth(1)).already, true); // a retry of the same answer is fine
   tickGame(g, replayState(replay, kickoff, at(0.6)), at(0.6));
   assert.equal(g.status, "live");
   assert.equal(g.entrants[b.id].alive, false);
@@ -227,3 +228,32 @@ function r_end(replay) {
 }
 
 test.after(() => store.flush());
+
+test("live: when ESPN goes quiet mid-game the round is paused, nobody goes out and it's void", () => {
+  const { createGame, tickGame, aliveIds } = engine._internal;
+  const replay = makeReplay(match, 1, 10);
+  const kickoff = Date.now() + 60_000;
+  const g = createGame({ kind: "live", id: "live_stale", league: "eng.1", leagueName: "Premier League", espnId: "9", kickoff, teams: { home: { name: "Home" }, away: { name: "Away" } }, rates: { lh: 1.5, la: 1.2 }, oddsSource: "test", replay });
+  const a = engine.register({ name: "Stale A" }).player;
+  const b = engine.register({ name: "Stale B" }).player;
+  for (const p of [a, b]) engine.joinGame(p, g.id);
+  const at = (min) => kickoff + min * 1000;
+  engine.answer(a, g.id, 1, "YES");
+  engine.answer(b, g.id, 1, "YES");
+  tickGame(g, replayState(replay, kickoff, at(1)), at(1)); // round 1 locks at kickoff, round 2 opens
+  assert.equal(g.rounds[1].status, "open");
+
+  g.freshAt = Date.now() - 120_000; // ESPN hasn't answered fresh for two minutes
+  assert.throws(() => engine.answer(a, g.id, 2, "NO"), /paused/);
+  assert.ok(g.rounds[1].paused);
+
+  g.freshAt = Date.now(); // back again: the round still won't count
+  assert.throws(() => engine.answer(b, g.id, 2, "NO"), /paused/);
+  // Wall time runs a minute per step so settle delays (and the 10-minute feed wait) pass.
+  for (let s = 2; s <= 40; s++) tickGame(g, replayState(replay, kickoff, at(s)), at(s) + s * 60_000);
+  assert.equal(g.rounds[1].status, "resolved");
+  assert.equal(g.rounds[1].result, "VOID");
+  assert.ok(g.rounds[1].rolloverAtLock);
+  // Both said YES in round 1 (right, or everyone wrong so nobody out), and round 2 didn't count.
+  assert.equal(aliveIds(g).length, 2);
+});

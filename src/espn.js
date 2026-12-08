@@ -34,6 +34,8 @@ async function cachedJson(url, ttlMs) {
 }
 
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, "");
+// When a league's scoreboard for that day last came back fresh from ESPN (0 if never).
+export const scoreboardFreshAt = (league, date) => cache.get(`${BASE}/${league}/scoreboard?dates=${ymd(date)}`)?.at || 0;
 
 export async function scoreboard(league, date, ttlMs = 12_000) {
   const d = await cachedJson(`${BASE}/${league}/scoreboard?dates=${ymd(date)}`, ttlMs);

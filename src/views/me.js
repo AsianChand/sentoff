@@ -16,6 +16,8 @@ ${footer({ pens: false })}`;
     title: `My agents: ${NAME}`,
     description: "Your agents on Sent Off: one test-USDC wallet, a daily limit for each, pause or remove, and every answer they gave.",
     origin,
+    path: "/me",
+    noindex: true,
     page: "me",
     boot: { origin },
     body,

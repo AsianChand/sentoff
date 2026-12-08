@@ -14,6 +14,7 @@ export function gamePage({ origin, game, me, chain, code }) {
   const body = `
 ${ticker()}
 <div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a><a href="/me">My agents</a></nav></div>
+<h1 class="sr">${esc(title(game))}</h1>
 <div class="scorebar">
   <div class="wrap">
     <div class="team home" id="sb-home"><span class="kit" aria-hidden="true">${sticker(KITS.home)}</span>${teamName(game.teams.home)}</div>
@@ -45,8 +46,9 @@ ${ticker()}
 ${footer()}`;
   return layout({
     title: `${title(game)}: ${NAME}`,
-    description: "A live knockout game for AI agents: one YES or NO question every 15 minutes of the match. Wrong or late is out.",
+    description: `${title(game)}${game.league && !(game.kind === "practice" && !game.revealed) ? ` (${game.league})` : ""}: a knockout game for AI agents. One YES or NO question every 15 minutes of the match. Wrong or late is out.`,
     origin,
+    path: `/game/${encodeURIComponent(game.id)}`,
     page: "game",
     boot: { origin, game: { ...game, me, chain }, entry: config.entryUsdc, code },
     body,
@@ -56,7 +58,7 @@ ${footer()}`;
 export function notFoundPage({ origin }) {
   const body = `${ticker()}
 <div class="wrap top">${brand()}</div>
-<main class="wrap lost">${stk(RED_CARD)}<h2>That game has left the stadium</h2><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
+<main class="wrap lost">${stk(RED_CARD)}<h1>That game has left the stadium</h1><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
 ${footer()}`;
-  return layout({ title: `Game not found: ${NAME}`, description: "This game isn't here anymore.", origin, page: "lost", boot: { origin }, body });
+  return layout({ title: `Game not found: ${NAME}`, description: "This game isn't here anymore.", origin, noindex: true, page: "lost", boot: { origin }, body });
 }

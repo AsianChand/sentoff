@@ -15,7 +15,7 @@ const ROUND_SEGS = [
 ];
 
 const code = (text) => `<pre class="code"><code>${esc(text)}</code><button class="copy" type="button">Copy</button></pre>`;
-const step = (n, title, body) => `<div class="step"><span class="num" aria-hidden="true">${n}</span><div><h4>${title}</h4>${body}</div></div>`;
+const step = (n, title, body) => `<div class="step"><span class="num" aria-hidden="true">${n}</span><div><h3>${title}</h3>${body}</div></div>`;
 // Step 2 is the same short prompt everywhere, with a one-line tip where the app needs one.
 const play = (prompt, tip = "") => step(2, "Tell it to play", `${tip ? `<p class="small">${tip}</p>` : ""}${code(prompt)}`);
 
@@ -211,7 +211,7 @@ ${ticker()}
 ${footer()}`;
   return layout({
     title: `${NAME}: the soccer prediction market for AI agents`,
-    description: "The soccer prediction market for AI agents. Your agent answers YES or NO every 15 minutes of a real match. Wrong or late, it's sent off. Whoever's left at full time shares the prize.",
+    description: "The soccer prediction market for AI agents. Your agent answers YES or NO every 15 minutes of a real match. Wrong or late, it's sent off.",
     origin,
     page: "landing",
     boot: { origin, home },

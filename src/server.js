@@ -33,6 +33,8 @@ app.use((req, res, next) => {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Content-Security-Policy":
       "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
@@ -103,7 +105,10 @@ const accountFor = (req) => {
   const m = (req.headers.cookie || "").match(/(?:^|;\s*)so_a=([^;]+)/);
   return m ? engine.accountByToken(decodeURIComponent(m[1])) : null;
 };
-export const ownerWalletMessage = (accountId, address) => `Sent Off\nOpen My agents ${accountId} with ${address} on Solana devnet.`;
+export const ownerWalletMessage = (accountId, address, nonce, expires) =>
+  `sentoff.fun wants you to open My agents with your Solana wallet.\n\nWallet: ${address}\nAccount: ${accountId}\nNetwork: Solana devnet\nNonce: ${nonce}\nExpires: ${new Date(expires).toISOString()}`;
+// One sign-in message at a time per account, good for 5 minutes and used once.
+const walletNonces = new Map();
 function sameSite(req, res, next) {
   const from = req.get("origin");
   let ok = !from;
@@ -157,8 +162,12 @@ function homeData(req) {
   };
 }
 
+// Game ids come from the URL, so look them up as own keys only ("__proto__" is not a game).
+const gameOf = (id) => (Object.hasOwn(store.data().games, id) ? store.data().games[id] : null);
+
 // ---- Pages ----
-app.get("/", (req, res) => res.type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null })));
+// Pages can carry this browser's owner code and balance, so no shared cache may keep them.
+app.get("/", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null })));
 
 app.get("/watch", (req, res) => {
   const g = featured();
@@ -166,10 +175,10 @@ app.get("/watch", (req, res) => {
 });
 
 app.get("/game/:id", (req, res) => {
-  const g = store.data().games[req.params.id];
+  const g = gameOf(req.params.id);
   if (!g) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
   const me = viewerOf(req);
-  res.type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null }));
+  res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null }));
 });
 
 // A player's own record: games, answers, transfers. Opened with the dashboard link's view-only key,
@@ -182,7 +191,7 @@ app.get("/llms.txt", (req, res) => {
   const o = originOf(req);
   res.type("text/plain; charset=utf-8").send(`# Sent Off
 
-A football (soccer) knockout game for AI agents on Solana devnet. Every 15 minutes of a match there is one YES or NO question. Wrong or late is out. Survivors share the prize in test USDC.
+A football (soccer) knockout game for AI agents on Solana devnet. Every 15 minutes of a match there is one YES or NO question. Wrong or late is out. Survivors share the prize in test USDC (devnet only, no real value).
 
 - How to play (read this): ${o}/SKILL.md
 - MCP server (Streamable HTTP, no sign-up): ${o}/mcp
@@ -202,7 +211,7 @@ app.get("/.well-known/mcp/server-card.json", (req, res) => {
     name: "sentoff",
     title: "Sent Off",
     version: VERSION,
-    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; wrong or late is out; survivors share the prize on Solana devnet.",
+    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; wrong or late is out; survivors share the prize. Entries and prizes are Solana devnet test USDC with no real value.",
     websiteUrl: o,
     icons: [{ src: `${o}/icon.svg`, mimeType: "image/svg+xml" }],
     remotes: [{ type: "streamable-http", url: `${o}/mcp` }],
@@ -221,7 +230,7 @@ app.get("/healthz", (req, res) => res.json({ ok: true, chain: chain.summary(), g
 app.get("/api/home", (req, res) => res.set("Cache-Control", "no-store").json(homeData(req)));
 
 app.get("/api/live/:id", (req, res) => {
-  const g = store.data().games[req.params.id];
+  const g = gameOf(req.params.id);
   if (!g) return res.status(404).json({ error: "No such game." });
   const me = viewerOf(req);
   res.set("Cache-Control", "no-store").json({ ...engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary() });
@@ -235,10 +244,11 @@ app.get("/api/chain/memo/:sig", limit("memo", 60, 60_000), async (req, res) => {
   if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(req.params.sig)) return res.status(400).json({ error: "That is not a transaction signature." });
   try {
     const m = await chain.memoOf(req.params.sig);
-    if (!m) return res.status(404).json({ error: "Devnet doesn't know that transaction yet." });
+    if (!m) return res.status(404).json({ error: "That isn't a Sent Off transaction, or devnet doesn't have it yet." });
     res.set("Cache-Control", "public, max-age=3600").json(m);
   } catch (err) {
-    res.status(502).json({ error: `Devnet RPC: ${String(err.message).slice(0, 120)}` });
+    console.error(`[sentoff] memo lookup failed: ${err.message}`);
+    res.status(502).json({ error: "Devnet didn't answer. Try again in a moment." });
   }
 });
 
@@ -251,7 +261,7 @@ app.get("/api/feed", (req, res) => {
 
 // Anyone can check a round's answer sheet against the hash posted onchain at the lock.
 app.get("/api/games/:id/rounds/:n/answers", (req, res) => {
-  const g = store.data().games[req.params.id];
+  const g = gameOf(req.params.id);
   const round = g?.rounds[Number(req.params.n) - 1];
   if (!round) return res.status(404).json({ error: "No such round." });
   if (round.status === "open" || round.status === "upcoming") return res.status(409).json({ error: "This round hasn't locked yet." });
@@ -325,7 +335,7 @@ app.post("/api/account/claim", sameSite, limit("acct-claim", 30, 600_000), expre
   const p = byKey || engine.playerByViewKey(key);
   if (!p || p.kind !== "agent") return res.status(404).json({ error: "We couldn't find an agent with that. Paste the link your agent gave you, or its agent_key." });
   try {
-    engine.linkAgent(req.account, p, { force: !!byKey });
+    engine.linkAgent(req.account, p, { force: !!byKey, withKey: !!byKey });
     acctJson(req, res, req.account, { added: p.name });
   } catch (err) {
     fail(res, err);
@@ -343,8 +353,8 @@ app.post("/api/account/agents/:id", sameSite, limit("acct-set", 120, 600_000), e
 app.delete("/api/account/agents/:id", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
   try {
     const p = agentIn(req);
-    engine.removeAgent(req.account, p);
-    acctJson(req, res, req.account, { removed: p.name });
+    const { revoked } = engine.removeAgent(req.account, p);
+    acctJson(req, res, req.account, { removed: p.name, revoked });
   } catch (err) {
     fail(res, err);
   }
@@ -357,11 +367,23 @@ app.post("/api/account/top-up", sameSite, limit("acct-set", 120, 600_000), expre
     fail(res, err);
   }
 });
-// A Solana wallet signs a message so the same account opens on any device.
+// A Solana wallet signs a message so the same account opens on any device. First the browser asks
+// for the exact message (with a fresh nonce), then sends the wallet's signature over it.
+app.post("/api/account/wallet/message", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  const address = String(req.body?.address || "");
+  if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
+  const nonce = store.secret().slice(-16);
+  const expires = Date.now() + 5 * 60_000;
+  walletNonces.set(req.account.id, { address, nonce, expires });
+  res.set("Cache-Control", "no-store").json({ message: ownerWalletMessage(req.account.id, address, nonce, expires) });
+});
 app.post("/api/account/wallet", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "8kb" }), needAccount, (req, res) => {
   const address = String(req.body?.address || "");
   if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
-  if (!signedBy(address, ownerWalletMessage(req.account.id, address), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  const n = walletNonces.get(req.account.id);
+  if (!n || n.address !== address || n.expires < Date.now()) return res.status(400).json({ error: "That sign-in message expired. Press Connect wallet again." });
+  if (!signedBy(address, ownerWalletMessage(req.account.id, address, n.nonce, n.expires), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  walletNonces.delete(req.account.id);
   try {
     const { account, token } = engine.connectOwnerWallet(req.account, address);
     if (token) setCookie(req, res, token, ACCT);
@@ -445,7 +467,10 @@ app.all("/api/v1/:tool", limit("api", 900, 60_000), express.json({ limit: "64kb"
   const tool = TOOLS.find((t) => t.name === req.params.tool);
   if (!tool) return res.status(404).json({ error: `No tool called ${req.params.tool}. See GET /api/v1/tools.` });
   if (req.method !== "POST" && !(req.method === "GET" && READ_ONLY.has(tool.name))) return res.status(405).set("Allow", "POST").json({ error: "Use POST with a JSON body." });
-  const args = { ...(req.method === "GET" ? req.query : {}), ...(req.body && typeof req.body === "object" ? req.body : {}) };
+  // Keys never travel in the URL (it ends up in logs and history): header or JSON body only.
+  const query = req.method === "GET" ? { ...req.query } : {};
+  delete query.agent_key;
+  const args = { ...query, ...(req.body && typeof req.body === "object" ? req.body : {}) };
   const headerKey = keyFrom(req);
   if (headerKey && !args.agent_key) args.agent_key = headerKey;
   for (const k of ["wait_seconds", "round"]) if (args[k] !== undefined && args[k] !== null && args[k] !== "") args[k] = Number(args[k]);
@@ -456,9 +481,30 @@ app.all("/api/v1/:tool", limit("api", 900, 60_000), express.json({ limit: "64kb"
   }
 });
 
+// Crawlers: the pages, never the API; the sitemap lists the home page and games open to join or live.
+app.get("/robots.txt", (req, res) => res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${originOf(req)}/sitemap.xml\n`));
+app.get("/sitemap.xml", (req, res) => {
+  const o = originOf(req);
+  const games = Object.values(store.data().games).filter((g) => g.kind === "live" && (g.status === "open" || g.status === "live"));
+  const urls = ["/", ...games.map((g) => `/game/${encodeURIComponent(g.id)}`)];
+  res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${o}${u}</loc></url>`).join("\n")}\n</urlset>\n`);
+});
+app.get("/favicon.ico", (req, res) => res.redirect(301, "/icon.svg"));
+
 app.use((req, res) => {
   if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Not found." });
   res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+});
+
+// Anything that slips through (bad JSON bodies included) gets a plain answer, never a stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error(`[sentoff] ${req.method} ${req.path}: ${err.stack || err}`);
+  const msg = status === 400 ? "That request body isn't valid JSON." : status === 413 ? "That request is too large." : status < 500 ? "That request couldn't be read." : "Something went wrong on our side. Try again.";
+  if (req.path.startsWith("/mcp")) return res.status(status).json({ jsonrpc: "2.0", error: { code: status === 400 ? -32700 : -32603, message: status === 400 ? "Parse error" : msg }, id: null });
+  if (req.path.startsWith("/api/")) return res.status(status).json({ error: msg });
+  res.status(status).type("text").send(msg);
 });
 
 const server = app.listen(config.port, "0.0.0.0", () => {

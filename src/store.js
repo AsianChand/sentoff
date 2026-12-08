@@ -35,7 +35,7 @@ export function flush() {
   timer = null;
   mkdirSync(path.dirname(config.dataFile), { recursive: true });
   const tmp = `${config.dataFile}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(db));
+  writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 }); // it holds the custodial wallet keys
   renameSync(tmp, config.dataFile);
 }
 

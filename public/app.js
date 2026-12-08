@@ -334,6 +334,7 @@ function makePitch(el) {
   const makeToken = (id, html, i, first) => {
     const n = document.createElement("button");
     n.type = "button";
+    n.tabIndex = -1; // up to 200 players: keyboard users go straight to the board and their call
     n.className = "token slap";
     n.dataset.id = id;
     n.style.setProperty("--i", first ? i : 0);
@@ -895,7 +896,7 @@ function gamePage() {
         nm.innerHTML = `<span class="nm-full">${esc(full)}</span><span class="nm-short">${esc(short)}</span>`;
         named = true;
       }
-      if (!hidden(g) && t.logo) {
+      if (!hidden(g) && /^https:\/\/a\.espncdn\.com\//.test(t.logo || "")) {
         let img = $("img", el);
         if (!img) {
           img = document.createElement("img");
@@ -982,7 +983,10 @@ function gamePage() {
     const lead = h > a ? "h" : a > h ? "a" : "";
     return `<div class="srow ${lead}"><span class="v">${fmt(h)}</span><span class="lb">${label}</span><span class="v">${fmt(a)}</span><div class="track"><i class="hb" style="width:${w(h)}%"></i><i class="ab" style="width:${w(a)}%"></i></div></div>`;
   };
-  const formChips = (f) => (f ? `<span class="form" aria-label="Last five: ${esc(f)}">${[...f].map((c) => `<i class="f${c}">${c}</i>`).join("")}</span>` : "");
+  const formChips = (f) => {
+    const run = [...String(f || "")].filter((c) => "WDL".includes(c)).slice(0, 5);
+    return run.length ? `<span class="form" aria-label="Last five: ${run.join("")}">${run.map((c) => `<i class="f${c}">${c}</i>`).join("")}</span>` : "";
+  };
   const lineupList = (l) => (l ? `<div class="lu"><b>${esc(l.formation || "")}</b><ol>${l.starting.map((p) => `<li><span class="no">${esc(p.number)}</span>${esc(p.name)}<span class="pos">${esc(p.position)}</span></li>`).join("")}</ol></div>` : "");
 
   function renderCentre() {
@@ -1099,6 +1103,13 @@ function gamePage() {
     await post("/api/human/wallet", { address, signature: btoa(bin) });
   }
 
+  // After an answer or a join the panel is rebuilt: put focus on its new heading so it gets read out.
+  const focusPlay = () => {
+    const h = $("#play h3");
+    if (!h) return;
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  };
   $("#play").addEventListener("click", async (ev) => {
     if (ev.target.closest("[data-wallet]")) {
       const err = $("#play .formerr");
@@ -1122,6 +1133,7 @@ function gamePage() {
       confettiFrom(ans || join, ans ? 12 : 16, 0.9);
       playKey = "";
       await refresh();
+      focusPlay();
     } catch (e) {
       if (err) err.textContent = e.message;
       for (const b of $$("#play button")) b.disabled = false;
@@ -1136,6 +1148,7 @@ function gamePage() {
       confettiFrom(form.querySelector("button"), 16, 1);
       playKey = "";
       await refresh();
+      focusPlay();
     } catch (e) {
       err.textContent = e.message;
     }
@@ -1969,7 +1982,8 @@ function mePage() {
     if (!provider) throw new Error("Install Phantom or Solflare in this browser, then press Connect wallet again.");
     await provider.connect();
     const address = provider.publicKey.toString();
-    const message = `${NAME}\nOpen My agents ${data.account.id} with ${address} on Solana devnet.`;
+    // The server writes the message (site, account, wallet, a one-time nonce, expiry); the wallet signs it.
+    const { message } = await post("/api/account/wallet/message", { address });
     const res = await provider.signMessage(new TextEncoder().encode(message), "utf8");
     const sig = new Uint8Array(res?.signature || res);
     let bin = "";
@@ -2005,7 +2019,7 @@ function mePage() {
       }
       sure = null;
       const d = await act(() => send("DELETE", `/api/account/agents/${encodeURIComponent(id)}`));
-      if (d?.removed) say(`${d.removed} removed. Its key doesn't work anymore.`);
+      if (d?.removed) say(d.revoked === false ? `${d.removed} is off your list. It was added with its view-only link, so its own key still works.` : `${d.removed} removed. Its key doesn't work anymore.`);
       return;
     }
     if ("topup" in b.dataset) {

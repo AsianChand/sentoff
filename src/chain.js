@@ -76,7 +76,9 @@ async function refreshBalance() {
       status.sol = (await conn.getBalance(server.publicKey)) / LAMPORTS_PER_SOL;
       console.log("[sentoff] devnet airdrop ok");
     } catch (err) {
-      if (/410|faucet/i.test(err.message)) status.faucetClosed = true;
+      // The public faucet said no: ask again in about an hour instead of giving up until a restart.
+      if (/410|faucet|429/i.test(err.message)) status.airdropAt = Date.now() + 45 * 60_000;
+      console.error(`[sentoff] devnet SOL is low (${status.sol}); onchain steps wait until ${server.publicKey.toBase58()} is funded`);
       console.warn(`[sentoff] devnet airdrop refused (${err.message.slice(0, 80)}). Fund ${server.publicKey.toBase58()} at faucet.solana.com`);
     }
   }
@@ -292,6 +294,22 @@ async function execute(op) {
 
 let running = false;
 let pausedUntil = 0;
+
+// Game steps (seals, results, entries, payouts) go before plain wallet top-ups, so a burst of
+// sign-ups can't hold a game up. Top-ups no game step is waiting on are also capped per hour.
+const FUND_PER_HOUR = Number(process.env.FUND_PER_HOUR) || 120;
+const fundTimes = [];
+function pickNext(ops) {
+  const now = Date.now();
+  const ready = (o) => o.status === "pending" && depsReady(o) && (!o.retryAt || o.retryAt <= now);
+  const needed = new Set();
+  for (const o of ops) if (o.status === "pending") for (const id of [].concat(o.after || [])) needed.add(id);
+  const first = ops.find((o) => ready(o) && (o.kind !== "fund" || needed.has(o.id)));
+  if (first) return first;
+  while (fundTimes.length && fundTimes[0] < now - 3600_000) fundTimes.shift();
+  if (fundTimes.length >= FUND_PER_HOUR) return null;
+  return ops.find(ready) || null;
+}
 export function kick() {
   if (process.env.CHAIN_OFF) return;
   if (!running) setTimeout(run, 10);
@@ -305,11 +323,20 @@ async function run() {
       if (Date.now() < pausedUntil) break;
       if (status.sol !== null && status.sol < MIN_SOL) break;
       const ops = store.data().chain.txs;
-      const next = ops.find((o) => o.status === "pending" && depsReady(o) && (!o.retryAt || o.retryAt <= Date.now()));
+      const next = pickNext(ops);
       if (!next) break;
+      // Never sweep a prize pool while a winner is still unpaid: if a payout failed, the pool stays open.
+      if (next.kind === "close" && ops.some((o) => o.kind === "payout" && o.ref?.gameId === next.ref.gameId && o.status !== "done")) {
+        next.status = "skipped";
+        next.error = "A payout didn't land, so the prize pool stays open.";
+        console.error(`[sentoff] not closing the prize pool of ${next.ref.gameId}: a payout didn't land`);
+        store.save();
+        continue;
+      }
       try {
         await ensureMint();
         next.attempts++;
+        if (next.kind === "fund") fundTimes.push(Date.now());
         next.sig = await execute(next);
         next.status = "done";
         next.doneAt = Date.now();
@@ -319,7 +346,10 @@ async function run() {
         const msg = String(err?.message || err);
         next.error = msg.slice(0, 300);
         status.lastError = next.error;
-        const noSol = /insufficient|no record of a prior credit|0x1\b|Attempt to debit|may not be used to pay/i.test(msg);
+        // Out of SOL is judged from the balance (and fee-payer errors), never from token errors:
+        // a token account short of test USDC also says "insufficient funds" and must not stall the queue.
+        await refreshBalance().catch(() => {});
+        const noSol = (status.sol !== null && status.sol < MIN_SOL) || /no record of a prior credit|insufficient lamports|insufficient funds for (fee|rent)/i.test(msg);
         if (noSol) {
           status.ready = status.ready && status.sol > 0;
           pausedUntil = Date.now() + 30_000;
@@ -381,7 +411,8 @@ export const summary = () => {
     pending: txs.filter((t) => t.status === "pending").length,
     done: txs.filter((t) => t.status === "done").length,
     failed: txs.filter((t) => t.status === "failed").length,
-    lastError: status.lastError,
+    // Raw RPC text stays in the server log; the public summary only says what kind of problem it is.
+    lastError: status.lastError ? (status.sol !== null && status.sol < MIN_SOL ? "Waiting for devnet SOL" : "Last devnet transaction failed, retrying") : null,
   };
 };
 
@@ -482,11 +513,14 @@ export function ledger(limit = 12) {
 const memoCache = new Map();
 export async function memoOf(sig) {
   if (memoCache.has(sig)) return memoCache.get(sig);
+  // Only transactions this server sent: the endpoint is for checking our own seals, not a free RPC.
+  if (!store.data().chain.txs.some((o) => o.sig === sig)) return null;
   const tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
   if (!tx) return null;
   const line = (tx.meta?.logMessages || []).find((l) => l.startsWith("Program log: Memo"));
   const text = line ? line.replace(/^Program log: Memo \(len \d+\): /, "").replace(/^"|"$/g, "") : null;
   const out = { sig, slot: tx.slot, block_time: tx.blockTime, memo: text, url: explorerTx(sig) };
   memoCache.set(sig, out);
+  if (memoCache.size > 500) memoCache.delete(memoCache.keys().next().value);
   return out;
 }

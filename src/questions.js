@@ -5,11 +5,11 @@ import { playsInWindow, KINDS } from "./feed.js";
 
 // progress: 1st half = minute (45+2 -> 45.02), half-time = 45.9, 2nd half = minute, full time = 999.
 export const ROUNDS = [
-  { n: 1, from: 1, to: 15, lockAt: 0.5, resolveAt: 17, minutes: 15, cardWeight: 0.6 },
-  { n: 2, from: 16, to: 30, lockAt: 15, resolveAt: 32, minutes: 15, cardWeight: 0.8 },
+  { n: 1, from: 1, to: 15, lockAt: 0.5, resolveAt: 17, resolveDelayMs: 90_000, minutes: 15, cardWeight: 0.6 },
+  { n: 2, from: 16, to: 30, lockAt: 15, resolveAt: 32, resolveDelayMs: 90_000, minutes: 15, cardWeight: 0.8 },
   { n: 3, from: 31, to: 45, lockAt: 30, resolveAt: 45.9, resolveDelayMs: 30_000, minutes: 17, cardWeight: 1.0, stoppage: true },
-  { n: 4, from: 46, to: 60, lockAt: 45.9, resolveAt: 62, minutes: 15, cardWeight: 1.0 },
-  { n: 5, from: 61, to: 75, lockAt: 60, resolveAt: 77, minutes: 15, cardWeight: 1.2 },
+  { n: 4, from: 46, to: 60, lockAt: 45.9, resolveAt: 62, resolveDelayMs: 90_000, minutes: 15, cardWeight: 1.0 },
+  { n: 5, from: 61, to: 75, lockAt: 60, resolveAt: 77, resolveDelayMs: 90_000, minutes: 15, cardWeight: 1.2 },
   { n: 6, from: 76, to: 90, lockAt: 75, resolveAt: 999, resolveDelayMs: 60_000, minutes: 19, cardWeight: 1.4, stoppage: true, last: true },
 ];
 
@@ -171,6 +171,9 @@ export function resolveQuestion(q, state, raw = null) {
     return list == null ? null : list.length ? "YES" : "NO";
   }
   const evs = (state.events || []).filter((e) => eventInRound(r, e));
+  // Result questions are about the 90 minutes (stoppage included): extra-time goals don't count.
+  const goals90 = (side) => (state.events || []).filter((e) => e.kind === "goal" && e.side === side && e.minute <= 90).length;
+  const ft = (state.period || 0) > 2 ? { home: goals90("home"), away: goals90("away") } : { home: state.home.score, away: state.away.score };
   switch (q.type) {
     case "goal_any":
       return evs.some((e) => e.kind === "goal") ? "YES" : "NO";
@@ -180,11 +183,11 @@ export function resolveQuestion(q, state, raw = null) {
     case "card_any":
       return evs.some((e) => e.kind === "yellow" || e.kind === "red") ? "YES" : "NO";
     case "win_home":
-      return state.home.score > state.away.score ? "YES" : "NO";
+      return ft.home > ft.away ? "YES" : "NO";
     case "win_away":
-      return state.away.score > state.home.score ? "YES" : "NO";
+      return ft.away > ft.home ? "YES" : "NO";
     case "draw":
-      return state.home.score === state.away.score ? "YES" : "NO";
+      return ft.home === ft.away ? "YES" : "NO";
     default:
       throw new Error(`unknown question type ${q.type}`);
   }

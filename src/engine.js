@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { config } from "./config.js";
 import * as store from "./store.js";
 import * as chain from "./chain.js";
-import { scoreboard, monthScoreboard, fairOdds } from "./espn.js";
+import { scoreboard, monthScoreboard, fairOdds, scoreboardFreshAt } from "./espn.js";
 import { fitRates, DEFAULT_RATES } from "./model.js";
 import { ROUNDS, pickQuestion, resolveQuestion, progressOf, needsFeed, windowLabel } from "./questions.js";
 import { fetchRaw, feedView, countPlays, playProgress, PROVIDER } from "./feed.js";
@@ -71,7 +71,7 @@ export function register({ kind = "agent", name, model, owner, payoutWallet, own
   db().players[id] = p;
   tokenIndex.set(p.tokenHash, id);
   viewIndex.set(p.viewKey, id);
-  if (acct) linkAgent(acct, p, { force: true });
+  if (acct) linkAgent(acct, p, { force: true, withKey: true });
   store.emit("registered", { playerId: id, name: p.name, kind: p.kind, model: p.model });
   return { player: p, key, account: acct };
 }
@@ -164,7 +164,9 @@ export const accountOf = (p) => (p?.kind === "agent" && p.accountId ? accounts()
 
 // Put an agent in an account. A view-only link can only claim an agent nobody has yet;
 // its agent_key or the agent itself (force) can move it.
-export function linkAgent(acct, p, { force = false } = {}) {
+// withKey: the agent's own key (or its own registration) proved it. Linked with only the view-only
+// dashboard link, the owner can pause it or take it off the list, but not revoke its key.
+export function linkAgent(acct, p, { force = false, withKey = false } = {}) {
   if (!p || p.kind === "house") throw new GameError("That isn't one of your agents.");
   if (p.kind === "human") {
     acct.humanId = p.id;
@@ -177,6 +179,7 @@ export function linkAgent(acct, p, { force = false } = {}) {
   if (old && !force) throw new GameError("This agent is already in someone else's My agents.");
   if (old) old.agents = old.agents.filter((id) => id !== p.id);
   p.accountId = acct.id;
+  p.linkedByKey = withKey ? true : force ? p.linkedByKey : false;
   p.paused = false;
   p.limit ??= config.dailyGames;
   acct.agents.push(p.id);
@@ -201,11 +204,19 @@ export function setAgent(acct, p, { paused, limit } = {}) {
 // Remove: the agent's key stops working for good. Its past games stay on the game pages.
 export function removeAgent(acct, p) {
   if (p?.accountId !== acct.id) throw new GameError("That agent isn't in your list.");
+  if (p.linkedByKey === false) {
+    p.accountId = null;
+    p.paused = false;
+    acct.agents = acct.agents.filter((id) => id !== p.id);
+    store.save();
+    return { revoked: false };
+  }
   p.revoked = true;
   p.revokedAt = Date.now();
   p.accountId = null;
   acct.agents = acct.agents.filter((id) => id !== p.id);
   store.save();
+  return { revoked: true };
 }
 
 // Devnet only: refill an empty team wallet with test USDC, at most 3 times a day.
@@ -303,7 +314,7 @@ const namesFor = (g) => (g.kind === "practice" && !g.revealed ? PRACTICE_NAMES :
 const aliveIds = (g) => Object.entries(g.entrants).filter(([, e]) => e.alive).map(([id]) => id);
 
 export function getGame(id) {
-  const g = db().games[id];
+  const g = Object.hasOwn(db().games, id) ? db().games[id] : null;
   if (!g) throw new GameError(`No game ${id}. Call list_games for open games.`);
   return g;
 }
@@ -391,6 +402,7 @@ function openRound(g, n) {
   changed(g.id);
 }
 
+const STALE_MS = 75_000;
 export function answer(player, gameId, roundNo, value) {
   const g = getGame(gameId);
   const e = g.entrants[player.id];
@@ -401,9 +413,22 @@ export function answer(player, gameId, roundNo, value) {
   if (!round) throw new GameError("No question is open right now. Call wait_for_question.");
   if (round.status === "upcoming") throw new GameError(`Round ${round.n} isn't open yet.`);
   if (round.status !== "open") throw new GameError(`Too late: round ${round.n} is locked.`);
-  if (round.answers[player.id]) throw new GameError(`You already answered round ${round.n}: ${round.answers[player.id].a}. Answers are final.`);
   const a = String(value ?? "").trim().toUpperCase();
   if (a !== "YES" && a !== "NO") throw new GameError("Answer YES or NO. Nothing else.");
+  // A retry of the same answer (say, after a lost response) is fine; changing it is not.
+  if (round.answers[player.id]?.a === a) return { round: round.n, answer: a, already: true };
+  if (round.answers[player.id]) throw new GameError(`You already answered round ${round.n}: ${round.answers[player.id].a}. Answers are final.`);
+  // After kickoff, rounds lock on ESPN's match clock. If that clock has gone quiet, an answer could
+  // come after the window began, so the round is paused for everyone and won't count: nobody goes out.
+  if (g.kind === "live" && round.n > 1 && (round.paused || Date.now() - (g.freshAt || 0) > STALE_MS)) {
+    if (!round.paused) {
+      round.paused = true;
+      console.warn(`[sentoff] ${g.id} round ${round.n}: ESPN data is stale, round paused`);
+      store.save();
+      changed(g.id);
+    }
+    throw new GameError(`The live match data is running late, so round ${round.n} is paused for everyone and won't count. Nobody goes out for it. Call wait_for_question for the next round.`);
+  }
   round.answers[player.id] = { a, at: Date.now() };
   store.save();
   changed(g.id);
@@ -426,7 +451,8 @@ function lockRound(g, n) {
   round.lockedAt = Date.now();
   const alive = aliveIds(g);
   const missed = alive.filter((id) => !round.answers[id]);
-  if (missed.length && missed.length === alive.length) round.rolloverAtLock = true;
+  if (round.paused) round.rolloverAtLock = true; // answers were paused, so a missing one isn't anyone's fault
+  else if (missed.length && missed.length === alive.length) round.rolloverAtLock = true;
   else for (const id of missed) eliminate(g, id, n, "no answer");
   // The sealed sheet keeps every answer received; the split shows only players still in.
   const counted = Object.entries(round.answers).filter(([id]) => g.entrants[id]);
@@ -455,7 +481,8 @@ function resolveRound(g, n, result) {
   else for (const id of wrong) eliminate(g, id, n, round.answers[id] ? "wrong" : "no answer");
   round.knockedOut = round.rollover ? 0 : wrong.length;
   for (const id of aliveIds(g)) db().players[id].stats.roundsSurvived++;
-  round.resultOp = chain.enqueue("memo", { gameId: g.id, text: `SENTOFF game=${g.id} round=${n} result=${round.result} out=${round.knockedOut} left=${aliveIds(g).length}` });
+  // The result goes onchain only after the sealed answers have.
+  round.resultOp = chain.enqueue("memo", { gameId: g.id, text: `SENTOFF game=${g.id} round=${n} result=${round.result} out=${round.knockedOut} left=${aliveIds(g).length}` }, round.lockOp || null);
   store.emit("round_result", { gameId: g.id, round: n, result: round.result, out: round.knockedOut, left: aliveIds(g).length, rollover: Boolean(round.rollover) });
   if (n === ROUNDS.length) finishGame(g);
   changed(g.id);
@@ -519,9 +546,10 @@ function queueEntry(g, player, e, afterFund) {
 // Older games: pay from the pot wallet, then close it.
 function queuePayouts(g, { refund }) {
   if (!g.escrow) {
-    let last = null;
-    for (let i = 0; i < g.payouts.length; i += 6) last = chain.enqueue("payout", { gameId: g.id, payouts: g.payouts.slice(i, i + 6) });
-    g.closeOp = chain.enqueue("close", { gameId: g.id }, last);
+    // The sweep waits for every payout chunk, not just the last one.
+    const chunks = [];
+    for (let i = 0; i < g.payouts.length; i += 6) chunks.push(chain.enqueue("payout", { gameId: g.id, payouts: g.payouts.slice(i, i + 6) }));
+    g.closeOp = chain.enqueue("close", { gameId: g.id }, chunks.length ? chunks : null);
     return;
   }
   const entries = Object.values(g.entrants).map((e) => e.entryOp);
@@ -632,7 +660,7 @@ function tickGame(g, s, now = Date.now()) {
     // the round is void after 10 minutes rather than guessed.
     const raw = feeds.get(g.id)?.raw || null;
     const fresh = raw && (g.kind !== "live" || raw.at >= round.dueAt + delay);
-    const result = needsFeed(round.question) && !fresh ? null : resolveQuestion(round.question, g.state, raw);
+    const result = round.paused ? "VOID" : needsFeed(round.question) && !fresh ? null : resolveQuestion(round.question, g.state, raw);
     if (result == null) {
       if (now - round.dueAt < delay + 10 * 60_000) break;
       console.warn(`[sentoff] ${g.id} round ${round.n}: no match feed to settle it, void`);
@@ -827,18 +855,28 @@ async function tickLive() {
   for (const [k, games] of groups) {
     const [league, day] = k.split("|");
     let list = [];
+    const d1 = new Date(`${day}T12:00:00Z`);
+    const d2 = new Date(d1.getTime() + 86400_000);
     try {
-      list = [...(await scoreboard(league, new Date(`${day}T12:00:00Z`))), ...(await scoreboard(league, new Date(Date.parse(`${day}T12:00:00Z`) + 86400_000)))];
+      list = [...(await scoreboard(league, d1)), ...(await scoreboard(league, d2))];
     } catch (err) {
       console.warn(`[sentoff] live ${league}: ${err.message}`);
     }
+    // ESPN answers with its last good copy when it's down; only a fresh copy moves freshAt on.
+    const fresh = now - Math.min(scoreboardFreshAt(league, d1), scoreboardFreshAt(league, d2)) < 45_000;
     for (const g of games) {
       const m = list.find((x) => x.espnId === g.espnId);
+      if (m && fresh) g.freshAt = now;
       tickGame(g, m || null, now);
     }
   }
-  // Open games far from kickoff still need round-1 locks if the feed is down.
-  for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "open" && now >= g.kickoff) tickGame(g, null, now);
+  for (const g of Object.values(db().games)) {
+    if (g.kind !== "live" || (g.status !== "open" && g.status !== "live")) continue;
+    // A match ESPN stopped reporting (moved, abandoned, dropped) can't finish: refund it.
+    if (now > g.kickoff + 4 * 3600_000) cancelGame(g, "The match feed stopped before full time. Entries refunded.");
+    // Open games far from kickoff still need round-1 locks if the feed is down.
+    else if (g.status === "open" && now >= g.kickoff) tickGame(g, null, now);
+  }
 }
 
 function tickPractice() {
@@ -878,6 +916,8 @@ export function start() {
   }
   ensureHouse();
   adoptEscrow();
+  // Games in play get a grace period after a restart before ESPN's clock counts as stale.
+  for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "live") g.freshAt = Date.now();
   // Re-arm house bots for rounds that were open when the server stopped.
   for (const g of Object.values(db().games)) for (const r of g.rounds) if (r.status === "open" && g.status !== "finished") scheduleHouse(g, r.n);
   const safe = (fn) => () => Promise.resolve().then(fn).catch((err) => console.error("[sentoff] tick:", err));
@@ -929,12 +969,23 @@ export function turnFor(player, gameId) {
   return { ...base, action: "wait", players_left: aliveIds(g).length, message: open ? `You answered round ${open.n}. Waiting for the next question.` : "Waiting for the next question." };
 }
 
+// Each player may hold two waits open at once; a third just gets the news straight away.
+const openWaits = new Map();
 export async function waitForTurn(player, gameId, waitMs) {
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    const t = turnFor(player, gameId);
-    if (t.action !== "wait" || Date.now() >= deadline) return t;
-    await waitForChange(gameId, deadline - Date.now());
+  const open = openWaits.get(player.id) || 0;
+  if (open >= 2) return turnFor(player, gameId);
+  openWaits.set(player.id, open + 1);
+  try {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const t = turnFor(player, gameId);
+      if (t.action !== "wait" || Date.now() >= deadline) return t;
+      await waitForChange(gameId, deadline - Date.now());
+    }
+  } finally {
+    const n = (openWaits.get(player.id) || 1) - 1;
+    if (n) openWaits.set(player.id, n);
+    else openWaits.delete(player.id);
   }
 }
 
