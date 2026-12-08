@@ -14,6 +14,7 @@ import { landingPage } from "./views/landing.js";
 import { gamePage, notFoundPage } from "./views/game.js";
 import { mePage } from "./views/me.js";
 import { markSVG } from "../public/stickers.js";
+import { privyWallet } from "./privy.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -430,6 +431,27 @@ app.post("/api/account/wallet", sameSite, limit("acct-set", 120, 600_000), expre
   if (!n || n.address !== address || n.expires < Date.now()) return res.status(400).json({ error: "That sign-in message expired. Press Connect wallet again." });
   if (!signedBy(address, ownerWalletMessage(req.account.id, address, n.nonce, n.expires), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
   walletNonces.delete(req.account.id);
+  try {
+    const { account, token } = engine.connectOwnerWallet(req.account, address);
+    if (token) setCookie(req, res, token, ACCT);
+    acctJson(req, res, account, { switched: !!token });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// Google sign-in through Privy: Privy's signed identity token names the person's built-in Solana
+// wallet, so this signs them in with that wallet without the browser signing a message.
+app.post("/api/account/privy", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "16kb" }), needAccount, async (req, res) => {
+  if (!config.privyAppId) return res.status(404).json({ error: "Google sign in is off." });
+  let address;
+  try {
+    address = await privyWallet(req.body?.token, config.privyAppId, chain.isValidAddress);
+  } catch (err) {
+    console.warn(`privy token: ${err.message}`);
+    return res.status(400).json({ error: "Google sign in didn't check out. Try again." });
+  }
+  if (!address) return res.status(409).json({ error: "Your Solana wallet isn't ready yet. Try again in a moment." });
   try {
     const { account, token } = engine.connectOwnerWallet(req.account, address);
     if (token) setCookie(req, res, token, ACCT);

@@ -2287,6 +2287,18 @@ function mePage() {
     for (const b of sig) bin += String.fromCharCode(b);
     return post("/api/account/wallet", { address, signature: btoa(bin) });
   }
+  // Google: the server checks Privy's signed identity token, which names the built-in wallet. If
+  // there's no token or the server can't use it yet, the wallet signs the message instead.
+  async function provePrivy(w) {
+    await post("/api/account", {});
+    const token = await w.idToken().catch(() => null);
+    if (token) {
+      try {
+        return await post("/api/account/privy", { token });
+      } catch {}
+    }
+    return proveWallet(w.address, w.sign);
+  }
 
   // Wallet Standard: installed wallets announce themselves to the page, each with its own icon.
   const found = [];
@@ -2540,7 +2552,7 @@ function mePage() {
           const w = await (await loadPrivy()).google();
           // Already logged in to Privy on this browser: no trip to Google needed.
           if (w) {
-            await proveWallet(w.address, w.sign);
+            await provePrivy(w);
             localStorage.setItem("sentoff.via", "google");
             done();
           }
@@ -2578,7 +2590,7 @@ function mePage() {
         try {
           const p = await loadPrivy();
           const w = await p.wallet();
-          await proveWallet(w.address, w.sign);
+          await provePrivy(w);
           localStorage.setItem("sentoff.via", "google");
           done();
         } catch (e) {

@@ -1,11 +1,12 @@
 // Google sign-in for My agents, through Privy, built into public/privy/ (npm run build in this folder).
 // app.js loads it only for Continue with Google, or when Google sends the person back to /me.
-// Privy logs them in with no Privy window of its own, makes them a Solana wallet, and that wallet
-// signs the server's one-time sign-in message. It's their built-in wallet: withdrawals go there.
+// Privy logs them in with no Privy window of its own and makes them a Solana wallet. Privy's signed
+// identity token names that wallet, and the server checks the token (signing a message is only the
+// fallback). It's their built-in wallet: withdrawals go there.
 // Phantom, Solflare and Backpack don't come through here; app.js signs in with them directly.
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef } from "react";
-import { PrivyProvider, usePrivy, useLoginWithOAuth } from "@privy-io/react-auth";
+import { PrivyProvider, usePrivy, useUser, useLoginWithOAuth, getIdentityToken } from "@privy-io/react-auth";
 import { useWallets, useSignMessage, useCreateWallet } from "@privy-io/react-auth/solana";
 
 const UNAVAILABLE = "Google sign in isn't available right now. Try a wallet, or try again in a minute.";
@@ -28,9 +29,13 @@ function Bridge() {
   const { wallets } = useWallets();
   const { signMessage } = useSignMessage();
   const { createWallet } = useCreateWallet();
+  const { refreshUser } = useUser();
   const waiting = useRef(null);
+  const failed = useRef(null);
   const now = useRef({});
   const fail = (message) => {
+    // Keep it: Privy can report a failed Google return before anyone is waiting for the wallet.
+    failed.current = message;
     const w = waiting.current;
     waiting.current = null;
     if (w) {
@@ -42,13 +47,29 @@ function Bridge() {
   const { initOAuth } = useLoginWithOAuth({
     onError: (err) => fail(err === "exited_auth_flow" ? "Google sign in was closed." : "Google sign in didn't finish. Try again."),
   });
-  now.current = { authenticated, user, wallets, logout, signMessage, createWallet, initOAuth };
+  now.current = { authenticated, user, wallets, logout, signMessage, createWallet, refreshUser, initOAuth };
 
   const asWallet = (w) => ({
     address: w.address,
-    // A sign-in message, not a transaction, so the built-in wallet signs it without a window.
-    sign: async (bytes) => (await now.current.signMessage({ message: bytes, wallet: w, options: { uiOptions: { showWalletUIs: false } } })).signature,
+    // Privy's signed identity token, which lists the wallet. The server checks it with Privy's keys.
+    // A session from before identity tokens were on has none yet: refresh the user once to get one.
+    idToken: async () => (await getIdentityToken()) || (await now.current.refreshUser().catch(() => null), await getIdentityToken()),
+    // Fallback: the wallet signs the sign-in message. Never wait on it for more than 20 seconds.
+    sign: (bytes) =>
+      Promise.race([
+        now.current.signMessage({ message: bytes, wallet: w, options: { uiOptions: { showWalletUIs: false } } }).then((r) => r.signature),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Google sign in didn't finish. Try again.")), 20_000)),
+      ]),
   });
+
+  // Privy makes the wallet at login. Only if it still hasn't shown up after a while, ask for one.
+  const backup = (w) => {
+    if (w.creating) return;
+    w.creating = true;
+    setTimeout(() => {
+      if (waiting.current === w) now.current.createWallet().catch(() => fail("Your Solana wallet didn't get made. Try again."));
+    }, 12_000);
+  };
 
   // Hand over the wallet once Privy has a user and that user has a Solana wallet.
   useEffect(() => {
@@ -59,10 +80,8 @@ function Bridge() {
       waiting.current = null;
       clearTimeout(w.timer);
       w.resolve(asWallet(found));
-    } else if (!w.creating) {
-      // Privy makes the wallet at login; if it hasn't shown up after a moment, ask for one.
-      w.creating = true;
-      setTimeout(() => createWallet().catch(() => fail("Your Solana wallet didn't get made. Try again.")), 2500);
+    } else {
+      backup(w);
     }
   }, [authenticated, wallets, user]);
 
@@ -70,11 +89,19 @@ function Bridge() {
     if (!privyReady) return;
     const wallet = () =>
       new Promise((resolve, reject) => {
-        fail("Sign in started again.");
         const s = now.current;
+        if (!s.authenticated && failed.current) return reject(new Error(failed.current));
+        const old = waiting.current;
+        waiting.current = null;
+        if (old) {
+          clearTimeout(old.timer);
+          old.reject(new Error("Sign in started again."));
+        }
         const found = s.authenticated && pick(s.wallets, s.user);
         if (found) return resolve(asWallet(found));
-        waiting.current = { resolve, reject, timer: setTimeout(() => fail("Google sign in took too long. Try again."), 45_000) };
+        const w = { resolve, reject, timer: setTimeout(() => fail("Google sign in took too long. Try again."), 40_000) };
+        waiting.current = w;
+        if (s.authenticated) backup(w);
       });
     markReady({
       // Still logged in to Privy: use that wallet. Otherwise this leaves for Google and comes back to /me.
