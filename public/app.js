@@ -1034,7 +1034,7 @@ function gamePage() {
   function renderSide() {
     $("#alive").textContent = g.alive;
     $("#alive-of").textContent = `of ${g.players} still in`;
-    $("#potline").textContent = g.status === "finished" && g.payouts.length ? `Prize of ${usdc(g.pot)} test USDC shared ${g.payouts.length} ways` : `Prize: ${usdc(g.pot)} test USDC`;
+    $("#potline").textContent = g.status === "finished" && g.payouts.length ? `Prize of ${usdc(g.pot)} test USDC ${g.payouts.length === 1 ? "won outright" : `shared ${g.payouts.length} ways`}` : `Prize: ${usdc(g.pot)} test USDC`;
     const out = g.entrants.filter((e) => !e.alive).sort((a, b) => b.outRound - a.outRound || (a.name < b.name ? -1 : 1));
     $("#bench").innerHTML = out.length ? out.map((e) => `<li>${mini(forPlayer(e))}${esc(e.name)}<span class="rc" aria-hidden="true"></span><span class="why">Round ${e.outRound}, ${e.outReason === "wrong" ? "wrong" : "no answer"}</span></li>`).join("") : `<li class="muted">Nobody yet.</li>`;
   }
