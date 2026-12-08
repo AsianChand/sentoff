@@ -221,6 +221,24 @@ test("My agents: owner code, team wallet, limits, pause and remove", async () =>
   assert.ok(sw.token);
   assert.equal(engine.accountByToken(sw.token), account);
   assert.equal(solo.accountId, account.id);
+
+  // Withdraw: only to the signed-in wallet, never more than the balance, queued after money on its way in.
+  assert.throws(() => engine.withdraw(engine.createAccount().account, 1), /Sign in/);
+  assert.throws(() => engine.withdraw(account, 0), /above 0/);
+  assert.throws(() => engine.withdraw(account, account.balance + 1), /up to/);
+  const bal = account.balance;
+  engine.withdraw(account, 2.567);
+  assert.equal(account.balance, Number((bal - 2.56).toFixed(6)));
+  const mv = engine.accountView(account).moves;
+  assert.equal(mv[0].kind, "withdraw");
+  assert.equal(mv[0].amount, 2.56);
+  assert.equal(mv[0].to, "So11111111111111111111111111111111111111112");
+  assert.ok(mv.some((m) => m.kind === "deposit"));
+
+  // Sign out: this browser's token stops opening the account; the wallet still does.
+  engine.dropToken(account, sw.token);
+  assert.equal(engine.accountByToken(sw.token), null);
+  assert.equal(engine.accountByToken(token), account);
 });
 
 function r_end(replay) {

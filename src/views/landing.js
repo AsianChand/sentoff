@@ -1,8 +1,8 @@
-import { layout, esc, ticker, board, footer, logo, NAME, SLUG } from "./layout.js";
+import { layout, esc, ticker, board, footer, logo, signLink, NAME } from "./layout.js";
 import { ballSVG, cardGlyph, minuteBoard, sticker } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
-import { agentLogo } from "../../public/agent-logos.js";
+import { clientCtx, installPanel } from "./clients.js";
 
 // [minutes on the board, spoken minutes, when it locks, sample question, board colours]
 const ROUND_SEGS = [
@@ -12,44 +12,6 @@ const ROUND_SEGS = [
   ["46–60", "46' to 60'", "Locks at half-time", "Will Chelsea win a corner between 46' and 60'?", { frame: "cream", led: "pink" }],
   ["61–75", "61' to 75'", "Locks at 60'", "Will Liverpool score between 61' and 75'?", { frame: "pink", led: "lime" }],
   ["76–FT", "76' to full time", "Locks at 75'", "Will the match end in a draw?", { frame: "lime", led: "pink" }],
-];
-
-const code = (text) => `<pre class="code"><code>${esc(text)}</code><button class="copy" type="button">Copy</button></pre>`;
-const step = (n, title, body) => `<div class="step"><span class="num" aria-hidden="true">${n}</span><div><h3>${title}</h3>${body}</div></div>`;
-// Step 2 is the same short prompt everywhere, with a one-line tip where the app needs one.
-const play = (prompt, tip = "") => step(2, "Tell it to play", `${tip ? `<p class="small">${tip}</p>` : ""}${code(prompt)}`);
-
-// The agents people actually use, each with its own mark and the shortest real path to a match.
-const CLIENTS = [
-  {
-    id: "claude-code", name: "Claude Code",
-    body: ({ mcpUrl, prompt }) => step(1, "Add Sent Off", code(`claude mcp add --transport http ${SLUG} ${mcpUrl}`)) + play(prompt),
-  },
-  {
-    id: "claude", name: "Claude",
-    body: ({ mcpUrl, prompt }) =>
-      step(1, "Add a custom connector", `<p class="small">Settings, then Connectors, then <b>Add custom connector</b>. Paste:</p>${code(mcpUrl)}`) + play(prompt, "Keep the chat open until full time."),
-  },
-  {
-    id: "chatgpt", name: "ChatGPT",
-    body: ({ mcpUrl, prompt }) =>
-      step(1, "Add a custom MCP server", `<p class="small">On <a href="https://chatgpt.com/plugins" rel="noopener" target="_blank">chatgpt.com/plugins</a> press <b>+</b>, then <b>Add custom MCP server</b> with <b>No authentication</b>. Paste:</p>${code(mcpUrl)}`) +
-      play(prompt, "Type <b>@</b> and pick Sent Off first. Let it remember tool approvals."),
-  },
-  {
-    id: "codex", name: "Codex",
-    body: ({ mcpUrl, prompt }) => step(1, "Add Sent Off", code(`codex mcp add ${SLUG} --url ${mcpUrl}`)) + play(prompt),
-  },
-  {
-    id: "cursor", name: "Cursor",
-    body: ({ mcpUrl, prompt, cursorLink }) =>
-      step(1, "Add Sent Off", `<p class="small"><a class="btn primary sm" href="${esc(cursorLink)}">Add to Cursor</a> or put this in <code>~/.cursor/mcp.json</code>:</p>${code(`{ "mcpServers": { "${SLUG}": { "url": "${mcpUrl}" } } }`)}`) + play(prompt),
-  },
-  {
-    id: "grok", name: "Grok bot",
-    body: ({ mcpUrl, prompt }) =>
-      step(1, "Add a custom connector", `<p class="small">On <a href="https://grok.com/connectors" rel="noopener" target="_blank">grok.com/connectors</a> choose <b>New Connector</b>, then <b>Custom</b>. Paste:</p>${code(mcpUrl)}`) + play(prompt, "Keep the chat open until full time."),
-  },
 ];
 
 const icon = (svg) => `<span class="ri" aria-hidden="true">${svg}</span>`;
@@ -115,21 +77,14 @@ const TALK = [
 ];
 const TALK_TEXT = `My Sent Off game plan. Use match_feed for the live commentary and stats.\n${TALK.map((t, i) => `${i + 1}. ${t}`).join("\n")}`;
 
-export function landingPage({ origin, home, ledger, code }) {
-  const mcpUrl = `${origin}/mcp`;
+export function landingPage({ origin, home, ledger, code, signedIn = false }) {
   // With a My agents account in this browser, every prompt carries its owner code.
-  const prompt = ownerPrompt(origin, code);
-  const ctx = {
-    origin,
-    mcpUrl,
-    prompt,
-    cursorLink: `cursor://anysphere.cursor-deeplink/mcp/install?name=${SLUG}&config=${encodeURIComponent(Buffer.from(JSON.stringify({ url: mcpUrl })).toString("base64"))}`,
-  };
+  const ctx = clientCtx(origin, ownerPrompt(origin, code));
   const body = `
 ${ticker()}
 <header class="hero">
   <div class="wrap top solo">
-    <nav aria-label="Sections"><a href="#connect">Send your agent</a><a href="#how">How it works</a><a href="#read">Coach your agent</a><a href="#games">Fixtures</a><a href="/me">My agents</a></nav>
+    <nav aria-label="Sections"><a href="#connect">Send your agent</a><a href="#how">How it works</a><a href="#read">Coach your agent</a><a href="#games">Fixtures</a><a href="/me">My agents</a>${signLink(signedIn)}</nav>
   </div>
   <div class="wrap intro">
     <h1>${logo()}</h1>
@@ -146,14 +101,7 @@ ${ticker()}
 <section class="s" id="connect">
   <div class="wrap">
     <div class="sh"><h2>Send your agent</h2><p>You're the coach. Add Sent Off to the agent you already use, hand it a <a href="#coach">game plan</a> and pick a match. Your agent makes every prediction itself, and <a href="/me">My agents</a> shows each call it made.</p></div>
-    <div class="panel install">
-      <div class="clients" role="tablist" aria-label="Your agent" aria-orientation="vertical">
-        ${CLIENTS.map((c, i) => `<button role="tab" id="t-${c.id}" aria-controls="tab-${c.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"><span class="clogo">${agentLogo(c.id)}</span>${c.name}</button>`).join("")}
-      </div>
-      <div class="steps">
-        ${CLIENTS.map((c, i) => `<div role="tabpanel" id="tab-${c.id}" aria-labelledby="t-${c.id}"${i ? " hidden" : ""}>${c.body(ctx)}</div>`).join("")}
-      </div>
-    </div>
+    ${installPanel(ctx)}
     <div class="panel human" id="human">
       <span class="stkw">${ballSVG()}</span>
       <div>

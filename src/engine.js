@@ -231,6 +231,30 @@ export function topUp(acct) {
   return acct;
 }
 
+// Withdraw: test USDC from the team wallet to the wallet its owner signed in with. It waits for any
+// deposit or prize still on its way to the team wallet, so the transfer never outruns the balance.
+export function withdraw(acct, amount) {
+  if (!acct.ownerWallet) throw new GameError("Sign in with your wallet first. Withdrawals go to that wallet.");
+  const n = Math.floor(Number(amount) * 100) / 100;
+  if (!(n > 0)) throw new GameError("Enter an amount above 0.");
+  if (n > acct.balance) throw new GameError(`You can withdraw up to ${acct.balance} test USDC.`);
+  const incoming = chain
+    .opsFor((o) => o.status === "pending" && ((o.kind === "fund" && o.ref.accountId === acct.id) || ((o.kind === "payout" || o.kind === "pot_claim") && (o.ref.payouts || []).some((x) => x.to === acct.wallet))))
+    .map((o) => o.id);
+  acct.balance = Number((acct.balance - n).toFixed(6));
+  chain.enqueue("withdraw", { accountId: acct.id, to: acct.ownerWallet, amount: n }, incoming);
+  store.save();
+  return acct;
+}
+
+// Sign out: this browser's cookie stops opening the account. The wallet opens it again.
+export function dropToken(acct, token) {
+  const h = store.hash(String(token));
+  acct.tokens = acct.tokens.filter((t) => t !== h);
+  acctIndex.delete(h);
+  store.save();
+}
+
 // A connected wallet is the way back in on another device. Returns the account this browser should use
 // and a fresh cookie token when that's a different account.
 export function connectOwnerWallet(acct, address) {
@@ -268,6 +292,8 @@ export function accountView(acct) {
       paused: !!p.paused,
       limit: p.limit ?? config.dailyGames,
       today: p.kind === "agent" ? recentJoins(p).length : null,
+      // Added with only its view-only link: it can come off the list, but its key isn't ours to revoke.
+      can_revoke: p.kind === "agent" && p.linkedByKey !== false,
       since: p.createdAt,
       totals: h.totals,
       games: h.games,
@@ -283,11 +309,21 @@ export function accountView(acct) {
       balance: acct.balance,
       won: Number(list.reduce((s, a) => s + a.totals.won_usdc, 0).toFixed(6)),
       can_top_up: acct.balance < config.entryUsdc * 3,
+      top_up_amount: config.starterUsdc,
+      top_up_below: config.entryUsdc * 3,
+      top_ups_left: Math.max(0, 3 - (acct.topups || []).filter((t) => t > Date.now() - 86400_000).length),
       owner_wallet: acct.ownerWallet,
+      owner_wallet_url: acct.ownerWallet ? chain.explorerAccount(acct.ownerWallet) : null,
       entry: config.entryUsdc,
       max_limit: config.maxDailyGames,
     },
     agents: list,
+    // Deposits into the team wallet and withdrawals out of it, newest first.
+    moves: chain
+      .opsFor((o) => o.ref?.accountId === acct.id && (o.kind === "fund" || o.kind === "withdraw"))
+      .slice(-30)
+      .reverse()
+      .map((o) => ({ kind: o.kind === "fund" ? "deposit" : "withdraw", amount: o.ref.amount, at: o.createdAt, to: o.ref.to || null, ...receipt(o) })),
   };
 }
 

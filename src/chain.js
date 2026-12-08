@@ -246,6 +246,17 @@ async function execute(op) {
       tx.feePayer = server.publicKey;
       return sendAndConfirmTransaction(conn, tx, [server, from]);
     }
+    case "withdraw": {
+      // Team wallet -> the wallet its owner signed in with.
+      const from = fromSecret(account.secret);
+      const tx = new Transaction().add(
+        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(op.ref.to), new PublicKey(op.ref.to), mint),
+        createTransferCheckedInstruction(ata(account.wallet), mint, ata(op.ref.to), from.publicKey, units(op.ref.amount), DECIMALS),
+        memoIx(`SENTOFF withdraw account=${account.id} ${op.ref.amount} test USDC`),
+      );
+      tx.feePayer = server.publicKey;
+      return sendAndConfirmTransaction(conn, tx, [server, from]);
+    }
     case "vault": {
       const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
       return sendAndConfirmTransaction(conn, tx, [server]);
@@ -437,6 +448,8 @@ function describe(op, db) {
       return { ...base, type: "Wallet funded", detail: op.ref.accountId ? `A team wallet gets ${op.ref.amount} test USDC` : `${p?.name || "A player"} gets ${op.ref.amount} test USDC` };
     case "allot":
       return { ...base, type: "Allowance", detail: `${p?.name || "An agent"} gets ${op.ref.amount} test USDC from its team wallet` };
+    case "withdraw":
+      return { ...base, type: "Withdrawal", detail: `${op.ref.amount} test USDC from a team wallet to its owner's wallet` };
     case "vault":
       return { ...base, type: "Prize pool opened", detail: "A token account just for this game's entries" };
     case "entry":

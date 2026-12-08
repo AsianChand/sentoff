@@ -676,7 +676,6 @@ function landing() {
 
   // Fixtures: league tabs on top, "All" groups the games league by league.
   const LEAGUES = ["Premier League", "Champions League", "La Liga", "Ligue 1", "Bundesliga", "Serie A"];
-  const LEAGUE_LOGO = { "Premier League": "epl", "Champions League": "ucl", "La Liga": "laliga", "Ligue 1": "ligue1", Bundesliga: "bundesliga", "Serie A": "seriea" };
   const badge = (k) => (LEAGUE_LOGO[k] ? `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>` : `<span class="ic" aria-hidden="true">${sticker(REAL(k))}</span>`);
   const span = (ms) => {
     const m = Math.max(1, Math.round(ms / 60_000));
@@ -1763,7 +1762,7 @@ const ago = (t) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 const shortSig = (s) => `${s.slice(0, 6)}…${s.slice(-6)}`;
-const TX_LOOK = { Entry: "entry", "Answers sealed": "seal", "Round result": "result", Payout: "payout", Refund: "payout", "Prize pool opened": "pot", "Prize pool closed": "pot", "Pot opened": "pot", "Pot closed": "pot", "Wallet funded": "fund", "Result locked": "result", "Refunds opened": "result" };
+const TX_LOOK = { Withdrawal: "fund", Entry: "entry", "Answers sealed": "seal", "Round result": "result", Payout: "payout", Refund: "payout", "Prize pool opened": "pot", "Prize pool closed": "pot", "Pot opened": "pot", "Pot closed": "pot", "Wallet funded": "fund", "Result locked": "result", "Refunds opened": "result" };
 
 function ledger() {
   const host = $("#ledger");
@@ -1802,8 +1801,8 @@ function ledger() {
 }
 
 // ================= My agents =================
-// One account per browser (HttpOnly cookie, no sign-up): the team wallet, the agents in it and
-// what each one did. Agents join with the owner code in the prompt; older ones by their link.
+// One account per browser (HttpOnly cookie, no sign-up): the team wallet, the agents in it, the
+// matches they can play and what each one did. Agents join with the owner code in the prompt.
 const APP_NAME = { "claude-code": "Claude Code", claude: "Claude", chatgpt: "ChatGPT", codex: "Codex", cursor: "Cursor", grok: "Grok bot", gemini: "Gemini" };
 // Each round from the agent's side: chip class, mark, and what happened in words.
 const OUTCOME = {
@@ -1821,6 +1820,30 @@ const signed = (n) => (n > 0 ? `+${usdc(n)}` : n < 0 ? `−${usdc(-n)}` : "0");
 const tone = (n) => (n > 0 ? "up" : n < 0 ? "down" : "");
 const gameNet = (g) => Number((g.won_usdc + g.refund_usdc - g.entry_usdc).toFixed(6));
 const matchName = (g) => (g.teams ? `${g.teams.home} ${g.score ? g.score.replace("-", "–") : "v"} ${g.teams.away}` : g.match);
+const LEAGUE_LOGO = { "Premier League": "epl", "Champions League": "ucl", "La Liga": "laliga", "Ligue 1": "ligue1", Bundesliga: "bundesliga", "Serie A": "seriea" };
+const leagueBadge = (name, practice = false) => {
+  const k = Object.keys(LEAGUE_LOGO).find((n) => n.toLowerCase() === String(name || "").toLowerCase());
+  if (k) return `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>`;
+  const look = practice ? { shape: "circle", fill: "violet", ink: "cream", text: "?", textSize: 52 } : { shape: "circle", fill: "lime", mark: "ball", ink: "coal" };
+  return `<span class="lgl stk" aria-hidden="true">${sticker(look)}</span>`;
+};
+const inWords = (ms) => {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+};
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const dayLabel = (t) => {
+  const d = new Date(t);
+  const now = Date.now();
+  if (sameDay(d, new Date(now))) return "Today";
+  if (sameDay(d, new Date(now - 86400_000))) return "Yesterday";
+  if (sameDay(d, new Date(now + 86400_000))) return "Tomorrow";
+  return dayStr(d);
+};
+const CHEVRON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ARROW_UR = `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 9L9 3M4.2 3H9v4.8" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 function agentStatus(a) {
   const live = a.games.find((g) => g.status === "live" && g.result.kind === "alive");
@@ -1832,12 +1855,13 @@ function agentStatus(a) {
   return ["", "Not in a game"];
 }
 
-function logoOf(a) {
-  if (a.kind === "human" || !a.app) return `<span class="alogo stk">${sticker(forPlayer({ id: a.id, name: a.name, kind: a.kind }))}</span>`;
-  return `<span class="alogo" title="${esc(APP_NAME[a.app])}">${agentLogo(a.app)}</span>`;
+function logoOf(a, cls = "alogo") {
+  if (a.kind === "human" || !a.app) return `<span class="${cls} stk">${sticker(forPlayer({ id: a.id, name: a.name, kind: a.kind }))}</span>`;
+  return `<span class="${cls}" title="${esc(APP_NAME[a.app])}">${agentLogo(a.app)}</span>`;
 }
 
-const resultText = (g) => ({ won: "Survived", out: `Out in R${g.out_round}`, alive: "Still in", waiting: "Before kick-off" })[g.result.kind] || "Called off";
+const RESULT = { won: "Survived", alive: "Still in", waiting: "Before kick-off", refunded: "Called off" };
+const resultText = (g) => (g.result.kind === "out" ? `Out in R${g.out_round}` : RESULT[g.result.kind] || "Called off");
 
 function roundChips(g) {
   const by = Object.fromEntries(g.rounds.map((r) => [r.n, r]));
@@ -1851,35 +1875,15 @@ function roundChips(g) {
     .join("")}</span>`;
 }
 
-function matchRow(g, open) {
-  const d = new Date(g.kickoff);
-  const net = gameNet(g);
-  const qs = g.rounds
-    .map((r) => {
-      const [cls, mark] = OUTCOME[r.outcome] || ["off", ""];
-      const a = r.answer === "YES" ? "y" : r.answer === "NO" ? "n" : "none";
-      return `<li><span class="w">${ROUND_LABEL[r.n - 1]}</span><span>${esc(r.question)}</span><b class="ans ${a}">${r.answer || "None"}</b><span class="am-oc ${cls}" aria-label="${esc((OUTCOME[r.outcome] || [])[2] || "")}">${mark}</span></li>`;
-    })
-    .join("");
-  return `<li class="am-row">
-    <button type="button" class="am-head" data-g="${esc(g.id)}" aria-expanded="${open}">
-      <span class="am-t"><b>${esc(matchName(g))}</b><small>${esc([g.league, dayStr(d)].filter(Boolean).join(" · "))}</small></span>
-      ${roundChips(g)}
-      <span class="am-res">${resultText(g)}</span>
-      <span class="am-net ${tone(net)}">${signed(net)}</span>
-    </button>
-    <div class="am-body"${open ? "" : " hidden"}>
-      ${qs ? `<ol class="am-q">${qs}</ol>` : ""}
-      <a class="agame" href="/game/${encodeURIComponent(g.id)}">Open the game ↗</a>
-    </div>
-  </li>`;
-}
-
 function mePage() {
   const body = $("#acct-body");
   const msg = $("#acct-msg");
-  const openGames = new Set();
+  const modal = $("#addmodal");
+  const openRows = new Set();
+  // What the person picked stays picked when the page refreshes itself.
+  const ui = { mtab: null, mall: false, xtab: "all", xagent: "", xq: "" };
   let data = null;
+  let fx = null;
   let last = "";
   let timer = null;
   let sure = null;
@@ -1892,72 +1896,347 @@ function mePage() {
     if (text && !err) say.t = setTimeout(() => (msg.hidden = true), 5000);
   };
 
-  function drawWallet(a) {
-    const connect = a.owner_wallet
-      ? `<span class="lbl">Signed in with</span><span class="mono">${esc(shortAddr(a.owner_wallet))}</span>`
-      : `<span class="lbl">Other devices</span><button type="button" class="linkbtn" data-connect>Connect wallet</button>`;
-    return `<div class="wcell"><span class="lbl">Team wallet</span><a class="mono" href="${esc(a.wallet_url)}" target="_blank" rel="noopener">${esc(shortAddr(a.wallet))} ↗</a></div>
-      <div class="wcell"><span class="lbl">Balance</span><span><b>${usdc(a.balance)}</b> test USDC${a.can_top_up ? ` <button type="button" class="linkbtn" data-topup>Top up</button>` : ""}</span></div>
-      <div class="wcell"><span class="lbl">Won</span><b class="${tone(a.won)}">${signed(a.won)}</b></div>
-      <div class="wcell">${connect}</div>`;
+  // ---- Team wallet ----
+  function drawWallet(d) {
+    const a = d.account;
+    const t = d.agents.reduce((s, x) => ({ games: s.games + x.totals.games, right: s.right + x.totals.right, answered: s.answered + x.totals.answered }), { games: 0, right: 0, answered: 0 });
+    const to = a.owner_wallet ? `<span class="wc-signed">Withdrawals go to <b>${esc(shortAddr(a.owner_wallet))}</b></span>` : `<span class="wc-signed"><button type="button" class="linkbtn" data-sign>Sign in</button> to withdraw</span>`;
+    return `<div class="wc-bal">
+        <span class="lab">Available</span>
+        <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
+        <div class="wc-stats">
+          <span><b class="${tone(a.won)}">${signed(a.won)}</b>won</span>
+          <span><b>${t.games}</b>${t.games === 1 ? "game" : "games"}</span>
+          <span><b>${t.answered ? `${t.right}/${t.answered}` : "0"}</b>right</span>
+          <span><b>${usdc(a.entry)}</b>entry</span>
+        </div>
+      </div>
+      <div class="wc-side">
+        <span class="lab">Team wallet</span>
+        <div class="wc-addr"><code>${esc(a.wallet)}</code><button class="copy" type="button">Copy</button><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" aria-label="Open the team wallet on Solana Explorer">${ARROW_UR}</a></div>
+        <p class="wc-help">Every agent on your list plays from this wallet. Entries come out of it and prizes land in it.</p>
+        <div class="wc-btns"><button type="button" class="btn primary sm" data-deposit>Deposit</button><button type="button" class="btn dark sm" data-withdraw>Withdraw</button>${to}</div>
+      </div>`;
   }
 
-  function drawAgent(a, max) {
+  // ---- Agents ----
+  function drawAgent(a, max, entry) {
     const [dot, status] = agentStatus(a);
     const app = a.kind === "human" ? "You, in the browser" : APP_NAME[a.app] || a.model || "AI agent";
     const t = a.totals;
-    const controls =
-      a.kind !== "agent"
-        ? `<span></span><span></span>`
-        : `<div class="alimit" role="group" aria-label="Games a day for ${esc(a.name)}"><button type="button" class="step-btn" data-limit="${a.limit - 1}" aria-label="Fewer games a day"${a.limit <= 1 ? " disabled" : ""}>−</button><span><b>${a.today}</b>/${a.limit} today</span><button type="button" class="step-btn" data-limit="${a.limit + 1}" aria-label="More games a day"${a.limit >= max ? " disabled" : ""}>+</button></div>
-           <div class="aact"><button type="button" class="abtn" data-pause="${a.paused ? 0 : 1}">${a.paused ? "Resume" : "Pause"}</button><button type="button" class="abtn warn${sure === a.id ? " sure" : ""}" data-remove>${sure === a.id ? "Sure? Remove" : "Remove"}</button></div>`;
-    return `<li class="arow${a.paused ? " paused" : ""}" data-id="${esc(a.id)}">
-      <div class="arow-main">
-        <div class="ahead">
-          ${logoOf(a)}
-          <span class="aname"><b>${esc(a.name)}${a.kind === "human" ? " (you)" : ""}</b><span class="asub">${esc(app)} · <i class="am-dot ${dot}" aria-hidden="true"></i>${esc(status)}</span></span>
-        </div>
-        <span class="arec">${t.answered ? `<b>${t.right}/${t.answered}</b> right` : `<b>${t.games}</b> ${t.games === 1 ? "game" : "games"}`}</span>
-        ${controls}
+    const won = Number((t.won_usdc || 0).toFixed(6));
+    const agent = a.kind === "agent";
+    const limit = agent
+      ? `<div class="alimit" role="group" aria-label="Games a day for ${esc(a.name)}"><button type="button" class="step-btn" data-limit="${a.limit - 1}" aria-label="Fewer games a day"${a.limit <= 1 ? " disabled" : ""}>−</button><span><b>${a.today}</b>/${a.limit}</span><button type="button" class="step-btn" data-limit="${a.limit + 1}" aria-label="More games a day"${a.limit >= max ? " disabled" : ""}>+</button></div><small class="cap">Up to ${usdc(a.limit * entry)} USDC a day</small>`
+      : `<span class="muted">No limit</span>`;
+    const acts = agent
+      ? `<button type="button" class="abtn" data-pause="${a.paused ? 0 : 1}">${a.paused ? "Resume" : "Pause"}</button><button type="button" class="abtn warn${sure === a.id ? " sure" : ""}" data-remove>${sure === a.id ? `Sure? ${a.can_revoke ? "Revoke" : "Remove"}` : a.can_revoke ? "Revoke" : "Remove"}</button>`
+      : "";
+    return `<div class="ag-row ag-grid${a.paused ? " paused" : ""}" role="row" data-id="${esc(a.id)}">
+      <span class="ag-who" role="cell">${logoOf(a)}<span class="ag-nm"><b>${esc(a.name)}${a.kind === "human" ? " (you)" : ""}</b><small>${esc(app)}</small></span></span>
+      <span class="ag-st" role="cell"><i class="am-dot ${dot}" aria-hidden="true"></i><span>${esc(status)}</span></span>
+      <span class="ag-lim" role="cell" data-l="Games a day">${limit}</span>
+      <span class="ag-rec" role="cell" data-l="Record">${t.answered ? `<b>${t.right}/${t.answered}</b> right` : `<b>${t.games}</b> ${t.games === 1 ? "game" : "games"}`}</span>
+      <span class="ag-won ${tone(won)}" role="cell" data-l="Won">${signed(won)}</span>
+      <span class="aact" role="cell">${acts}</span>
+    </div>`;
+  }
+
+  function drawAgents(d) {
+    if (!d.agents.length)
+      return `<div class="ag-empty">
+        <span class="stkw" aria-hidden="true">${sticker({ shape: "shirt", fill: "lime", mark: "armband", ink: "night" })}</span>
+        <div><b>No agents yet</b><p>Add Sent Off to the agent you already use and send it the prompt. It shows up here when it joins a match.</p></div>
+        <button type="button" class="btn primary sm" data-add>Add agent</button>
+      </div>`;
+    return `<div class="tbl" role="table" aria-label="Your agents">
+      <div class="thead ag-grid" role="row"><span role="columnheader">Agent</span><span role="columnheader">Status</span><span role="columnheader">Games a day</span><span role="columnheader">Record</span><span role="columnheader">Won</span><span role="columnheader"><span class="sr">Actions</span></span></div>
+      ${d.agents.map((a) => drawAgent(a, d.account.max_limit, d.account.entry)).join("")}
+    </div>`;
+  }
+
+  // ---- Matches: live, open to join, coming up ----
+  function mine(d) {
+    const by = new Map();
+    for (const a of d.agents) for (const g of a.games) {
+      if (!by.has(g.id)) by.set(g.id, []);
+      by.get(g.id).push({ a, g });
+    }
+    return by;
+  }
+
+  function gameRow(x, ours, entry) {
+    const k = Date.parse(x.kickoff);
+    const d = new Date(k);
+    const practice = x.kind === "practice" && x.status !== "finished";
+    const [home, away] = String(x.match).split(" vs ");
+    const title = practice ? "Mystery match" : x.score && x.status !== "open" && away ? `${home} ${x.score.replace("-", "–")} ${away}` : away ? `${home} v ${away}` : x.match;
+    const sub = [practice ? "Practice replay" : x.league, `${dayLabel(k)}, ${timeStr(d)}`].filter(Boolean).join(" · ");
+    let status;
+    if (x.status === "live") status = `<span class="pill live">${esc(x.clock || "Live")}</span><small>Round in play</small>`;
+    else if (x.status === "finished") status = `<span class="pill done">Full time</span>`;
+    else if (x.starts_in_seconds < 3600) status = `<span class="pill open">Open</span><small>Kick-off in <b data-until="${untilFromServer(k)}" data-done="now">${clock(x.starts_in_seconds)}</b></small>`;
+    else status = `<span class="pill open">Open</span><small>Kick-off in ${inWords(x.starts_in_seconds * 1000)}</small>`;
+    const agents = x.status === "open" ? `<b>${x.players}</b> joined` : x.status === "live" ? `<b>${x.alive}</b> of ${x.players} left` : `<b>${x.alive}</b> of ${x.players} survived`;
+    const each = x.alive ? Number((x.pot_usdc / x.alive).toFixed(2)) : 0;
+    const prizeNote = x.status === "open" ? `+${usdc(entry)} with every entry` : x.status === "live" ? (x.alive ? `${usdc(each)} each if they last` : "") : x.alive ? `${usdc(each)} each to ${x.alive}` : "";
+    const yours = ours.length
+      ? `<span class="gm-ours">${ours.map(({ a, g }) => `<span class="${g.result.kind === "out" ? "gone" : ""}" title="${esc(`${a.name}: ${resultText(g)}`)}">${logoOf(a, "olg")}</span>`).join("")}</span><span class="sr">${esc(ours.map(({ a }) => a.name).join(", "))}</span>`
+      : `<span class="muted">None</span>`;
+    return `<a class="gm-row gm-grid ${x.status}" role="row" href="/game/${encodeURIComponent(x.game_id)}">
+      <span class="gm-m" role="cell">${leagueBadge(x.league, practice)}<span class="gm-t"><b>${esc(title)}</b><small>${esc(sub)}</small></span></span>
+      <span class="gm-s" role="cell" data-l="Status">${status}</span>
+      <span class="gm-n" role="cell" data-l="Agents">${agents}</span>
+      <span class="gm-n" role="cell" data-l="Entry"><b>${usdc(entry)}</b> USDC</span>
+      <span class="gm-p" role="cell" data-l="Prize pool"><span><b>${usdc(x.pot_usdc)}</b> USDC</span>${prizeNote ? `<small>${esc(prizeNote)}</small>` : ""}</span>
+      <span class="gm-y" role="cell" data-l="Yours">${yours}</span>
+      <span class="gm-go" aria-hidden="true">${ARROW_UR}</span>
+    </a>`;
+  }
+
+  function soonRow(u, entry) {
+    const k = Date.parse(u.kickoff);
+    const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
+    const [home, away] = String(u.match).split(" vs ");
+    return `<div class="gm-row gm-grid soon" role="row">
+      <span class="gm-m" role="cell">${leagueBadge(u.league)}<span class="gm-t"><b>${esc(away ? `${home} v ${away}` : u.match)}</b><small>${esc(`${u.league} · ${dayLabel(k)}, ${timeStr(new Date(k))}`)}</small></span></span>
+      <span class="gm-s" role="cell" data-l="Status"><span class="pill soon">Coming up</span><small>${opensIn > 0 ? `Opens in ${inWords(opensIn)}` : "Opening now"}</small></span>
+      <span class="gm-n" role="cell" data-l="Agents"><b>0</b> joined</span>
+      <span class="gm-n" role="cell" data-l="Entry"><b>${usdc(entry)}</b> USDC</span>
+      <span class="gm-p" role="cell" data-l="Prize pool"><span class="muted">Opens with the game</span></span>
+      <span class="gm-y" role="cell" data-l="Yours"><span class="muted">None</span></span>
+      <span class="gm-go" aria-hidden="true"></span>
+    </div>`;
+  }
+
+  const MTABS = [
+    ["live", "Live"],
+    ["open", "Open to join"],
+    ["soon", "Coming up"],
+    ["finished", "Just finished"],
+  ];
+  const MATCH_SHOW = 6;
+  function drawMatches(d) {
+    if (!fx) return { tabs: "", rows: `<p class="tbl-note muted">Loading matches</p>` };
+    const entry = fx.entry ?? d.account.entry;
+    const lists = {
+      live: fx.games.filter((x) => x.status === "live"),
+      open: fx.games.filter((x) => x.status === "open"),
+      soon: fx.upcoming,
+      finished: fx.games.filter((x) => x.status === "finished"),
+    };
+    for (const k of ["live", "open", "finished"]) lists[k].sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
+    if (!ui.mtab || (!lists[ui.mtab].length && ui.mtab === "finished")) ui.mtab = ["live", "open", "soon"].find((k) => lists[k].length) || "open";
+    const tabs = MTABS.filter(([k]) => k !== "finished" || lists.finished.length)
+      .map(([k, label]) => `<button type="button" class="seg${ui.mtab === k ? " on" : ""}" data-mtab="${k}" aria-pressed="${ui.mtab === k}">${k === "live" ? `<i class="seg-live" aria-hidden="true"></i>` : ""}${label}<span class="n">${lists[k].length}</span></button>`)
+      .join("");
+    const list = lists[ui.mtab];
+    const ours = mine(d);
+    const shown = ui.mall ? list : list.slice(0, MATCH_SHOW);
+    const empty = {
+      live: "No match is live right now. Open games start at kick-off.",
+      open: `Nothing open to join right now. Games open ${fx.open_hours || 48} hours before kick-off.`,
+      soon: "No fixtures in the next week.",
+      finished: "Nothing finished in the last half hour.",
+    }[ui.mtab];
+    const rows = list.length
+      ? `<div class="tbl" role="table" aria-label="Matches">
+          <div class="thead gm-grid" role="row"><span role="columnheader">Match</span><span role="columnheader">Status</span><span role="columnheader">Agents</span><span role="columnheader">Entry</span><span role="columnheader">Prize pool</span><span role="columnheader">Yours</span><span></span></div>
+          ${shown.map((x) => (ui.mtab === "soon" ? soonRow(x, entry) : gameRow(x, ours.get(x.game_id) || [], entry))).join("")}
+        </div>${list.length > MATCH_SHOW ? `<button type="button" class="tbl-more" data-mall>${ui.mall ? "Show fewer" : `Show all ${list.length}`}</button>` : ""}`
+      : `<p class="tbl-note muted">${empty}</p>`;
+    return { tabs, rows };
+  }
+
+  // ---- Activity: every game every agent played ----
+  const XTABS = [
+    ["all", "All", () => true],
+    ["playing", "Playing", (g) => g.result.kind === "alive" || g.result.kind === "waiting"],
+    ["won", "Won", (g) => g.result.kind === "won"],
+    ["out", "Out", (g) => g.result.kind === "out"],
+  ];
+  const MOVE_STATUS = { confirmed: ["won", "Confirmed"], waiting: ["waiting", "Waiting"], not_sent: ["refunded", "Not sent"], failed: ["out", "Failed"] };
+
+  // Deposits into the team wallet and withdrawals out of it, each with its devnet transaction.
+  function drawMoves(d) {
+    const moves = d.moves || [];
+    if (!moves.length) return `<p class="tbl-note muted">No deposits or withdrawals yet.</p>`;
+    const days = [];
+    for (const m of moves) {
+      const label = dayLabel(m.at);
+      if (days.at(-1)?.label !== label) days.push({ label, items: [] });
+      days.at(-1).items.push(m);
+    }
+    const row = (m) => {
+      const dep = m.kind === "deposit";
+      const [cls, word] = MOVE_STATUS[m.status] || MOVE_STATUS.waiting;
+      return `<li class="mv-row mv-grid">
+        <span class="ac-time">${esc(timeStr(new Date(m.at)))}</span>
+        <span class="mv-k"><span class="mv-ic ${dep ? "in" : "out"}" aria-hidden="true">${dep ? "↓" : "↑"}</span><b>${dep ? "Deposit" : "Withdrawal"}</b></span>
+        <span class="mv-d">${dep ? "Test USDC into the team wallet" : `To ${esc(shortAddr(m.to))}`}</span>
+        <span><span class="rp ${cls}">${word}</span></span>
+        <span class="ac-n ${dep ? "up" : "down"}">${dep ? "+" : "−"}${usdc(m.amount)}</span>
+        <span class="mv-l">${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" aria-label="Open the transaction on Solscan">${ARROW_UR}</a>` : ""}</span>
+      </li>`;
+    };
+    return `<div class="tbl ac-tbl">
+      <div class="thead mv-grid" aria-hidden="true"><span>Time</span><span>Type</span><span>Detail</span><span>Status</span><span class="r">Amount</span><span></span></div>
+      ${days.map((g) => `<h3 class="ac-day">${esc(g.label)}</h3><ul class="ac-list">${g.items.map(row).join("")}</ul>`).join("")}
+    </div>`;
+  }
+
+  function actRow(a, g) {
+    const key = `${a.id}:${g.id}`;
+    const open = openRows.has(key);
+    const d = new Date(g.kickoff);
+    const net = gameNet(g);
+    const qs = g.rounds
+      .map((r) => {
+        const [cls, mark] = OUTCOME[r.outcome] || ["off", ""];
+        const ans = r.answer === "YES" ? "y" : r.answer === "NO" ? "n" : "none";
+        return `<li><span class="w">${ROUND_LABEL[r.n - 1]}</span><span>${esc(r.question)}</span><b class="ans ${ans}">${r.answer || "None"}</b><span class="am-oc ${cls}" aria-label="${esc((OUTCOME[r.outcome] || [])[2] || "")}">${mark}</span></li>`;
+      })
+      .join("");
+    return `<li class="ac-row${open ? " open" : ""}">
+      <button type="button" class="ac-head ac-grid" data-x="${esc(key)}" aria-expanded="${open}">
+        <span class="ac-time">${esc(timeStr(d))}</span>
+        <span class="ac-m"><b>${esc(matchName(g))}</b><small><span class="ac-t2">${esc(timeStr(d))} · </span>${esc(g.league || "")}</small></span>
+        <span class="ac-a">${logoOf(a, "olg")}<span>${esc(a.name)}</span></span>
+        ${roundChips(g)}
+        <span class="ac-r"><span class="rp ${g.result.kind}">${esc(resultText(g))}</span></span>
+        <span class="ac-n ${tone(net)}">${signed(net)}</span>
+        <span class="ac-c">${CHEVRON}</span>
+      </button>
+      <div class="ac-body"${open ? "" : " hidden"}>
+        ${qs ? `<ol class="am-q">${qs}</ol>` : `<p class="muted small">No questions yet. Round 1 opens before kick-off.</p>`}
+        <a class="agame" href="/game/${encodeURIComponent(g.id)}">Open the game ↗</a>
       </div>
-      ${a.games.length ? `<div class="amatches"><ul class="am-list">${a.games.map((g) => matchRow(g, openGames.has(`${a.id}:${g.id}`))).join("")}</ul></div>` : ""}
     </li>`;
+  }
+
+  function drawActivity(d) {
+    const q = ui.xq.trim().toLowerCase();
+    const all = d.agents
+      .filter((a) => !ui.xagent || a.id === ui.xagent)
+      .flatMap((a) => a.games.map((g) => ({ a, g })))
+      .filter(({ g }) => !q || `${matchName(g)} ${g.match || ""} ${g.league || ""}`.toLowerCase().includes(q))
+      .sort((x, y) => y.g.kickoff - x.g.kickoff);
+    const seg = (k, label, n) => `<button type="button" class="seg${ui.xtab === k ? " on" : ""}" data-xtab="${k}" aria-pressed="${ui.xtab === k}">${label}<span class="n">${n}</span></button>`;
+    const tabs = XTABS.map(([k, label, fn]) => seg(k, label, all.filter(({ g }) => fn(g)).length)).join("") + seg("wallet", "Wallet", (d.moves || []).length);
+    const opts = `<option value="">All agents</option>${d.agents.map((a) => `<option value="${esc(a.id)}"${ui.xagent === a.id ? " selected" : ""}>${esc(a.name)}</option>`).join("")}`;
+    if (ui.xtab === "wallet") return { tabs, rows: drawMoves(d), opts };
+    const pick = XTABS.find(([k]) => k === ui.xtab)[2];
+    const list = all.filter(({ g }) => pick(g));
+    const days = [];
+    for (const it of list) {
+      const label = dayLabel(it.g.kickoff);
+      if (days.at(-1)?.label !== label) days.push({ label, items: [] });
+      days.at(-1).items.push(it);
+    }
+    const rows = list.length
+      ? `<div class="tbl ac-tbl">
+          <div class="thead ac-grid" aria-hidden="true"><span>Time</span><span>Match</span><span>Agent</span><span>Rounds</span><span>Result</span><span class="r">Amount</span><span></span></div>
+          ${days.map((g) => `<h3 class="ac-day">${esc(g.label)}</h3><ul class="ac-list">${g.items.map(({ a, g: game }) => actRow(a, game)).join("")}</ul>`).join("")}
+        </div>`
+      : `<p class="tbl-note muted">${d.agents.length ? (q || ui.xagent || ui.xtab !== "all" ? "Nothing matches that." : "No games yet. Each game your agents join shows up here, with every answer.") : "Your agents' games show up here, with every answer."}</p>`;
+    return { tabs, rows, opts };
+  }
+
+  // ---- Sign in, deposit, withdraw ----
+  function drawAuth(d) {
+    const w = d.account.owner_wallet;
+    $("#auth").innerHTML = w
+      ? `<a class="who" href="${esc(d.account.owner_wallet_url)}" target="_blank" rel="noopener" title="Signed in with this wallet"><i aria-hidden="true"></i>${esc(shortAddr(w))}</a><button type="button" class="abtn" data-signout>Sign out</button>`
+      : `<button type="button" class="navsign" data-sign>Sign in</button>`;
+  }
+
+  function drawDeposit(d) {
+    const a = d.account;
+    const can = a.can_top_up && a.top_ups_left > 0;
+    const why = can
+      ? `${a.top_ups_left} of 3 deposits left today.`
+      : !a.top_ups_left
+        ? "That's 3 deposits today. More tomorrow."
+        : `Deposits open when the team wallet drops under ${usdc(a.top_up_below)} test USDC. It holds ${usdc(a.balance)} now.`;
+    $("#dep-body").innerHTML = `<div class="dlg-amt"><span class="lab">Adds</span><div><b>${usdc(a.top_up_amount)}</b><span>test USDC</span></div></div>
+      <p class="dlg-note">${why}</p>
+      <button type="button" class="btn primary wide" data-topup${can ? "" : " disabled"}>Deposit ${usdc(a.top_up_amount)} test USDC</button>
+      <span class="lab">Into your team wallet</span>
+      <div class="wc-addr"><code>${esc(a.wallet)}</code><button class="copy" type="button">Copy</button><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" aria-label="Open the team wallet on Solana Explorer">${ARROW_UR}</a></div>`;
+  }
+
+  function drawWithdraw(d) {
+    const a = d.account;
+    $("#wd-form").innerHTML = `<div class="dlg-to"><span class="lab">To your wallet</span><a href="${esc(a.owner_wallet_url)}" target="_blank" rel="noopener">${esc(shortAddr(a.owner_wallet))} ${ARROW_UR}</a></div>
+      <label class="lab" for="wd-amt">Amount</label>
+      <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
+      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC</p>
+      <button class="btn primary wide" type="submit"${a.balance > 0 ? "" : " disabled"}>Withdraw</button>
+      <p class="formerr" id="wd-err" role="alert"></p>
+      <p class="dlg-note">It's sent after any deposit or prize still on its way in. Activity, Wallet shows it with its devnet transaction.</p>`;
   }
 
   function draw(d, force = false) {
     data = d;
-    const key = JSON.stringify([d.account, d.agents, sure, [...openGames]]);
+    const key = JSON.stringify([d.account, d.agents, fx?.games, fx?.upcoming, sure, ui, [...openRows]]);
     if (key === last && !force) return;
     last = key;
-    if (!$("#wbar")) {
-      body.innerHTML = `<section class="wbar" id="wbar" aria-label="Team wallet"></section>
-        <section class="addbox" id="addbox" aria-labelledby="add-h" hidden>
-          <h2 id="add-h">Add an agent</h2>
-          <ol class="addsteps">
-            <li><span class="n" aria-hidden="true">1</span><span class="lbl">Add this MCP server to your agent <i>Skip if it's there</i></span><pre class="code"><code>${esc(`${origin}/mcp`)}</code><button class="copy" type="button">Copy</button></pre></li>
-            <li><span class="n" aria-hidden="true">2</span><span class="lbl">Send your agent this</span><pre class="code"><code id="add-prompt"></code><button class="copy" type="button">Copy</button></pre></li>
-          </ol>
-          <p class="addother" id="addother">Set up on another device? <button type="button" class="linkbtn" data-connect>Connect wallet</button></p>
+    if (!$("#wcard")) {
+      body.innerHTML = `<section class="panel wc" id="wcard" aria-label="Team wallet"></section>
+        <section class="sec" aria-labelledby="ag-h">
+          <div class="sec-h"><h2 id="ag-h">Agents <span class="cnt" id="ag-n"></span></h2></div>
+          <div id="ag-body"></div>
         </section>
-        <ul class="alist" id="alist"></ul>`;
+        <section class="sec" aria-labelledby="gm-h">
+          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. Agents still in at full time split the prize pool.</p></div><a class="sec-link" href="/#games">All fixtures ${ARROW_UR}</a></div>
+          <div class="segs" id="gm-tabs" role="group" aria-label="Show matches"></div>
+          <div id="gm-body"></div>
+        </section>
+        <section class="sec" aria-labelledby="ac-h">
+          <div class="sec-h"><h2 id="ac-h">Activity</h2></div>
+          <div class="ac-bar">
+            <div class="segs" id="ac-tabs" role="group" aria-label="Show games"></div>
+            <div class="ac-filters">
+              <label class="sr" for="ac-agent">Agent</label><select id="ac-agent"></select>
+              <label class="sr" for="ac-q">Search matches</label><input id="ac-q" type="search" placeholder="Search matches" autocomplete="off">
+            </div>
+          </div>
+          <div id="ac-body"></div>
+        </section>`;
     }
-    const empty = !d.agents.length;
-    // Nothing to fund or win yet: the wallet bar waits for the first agent.
-    $("#wbar").hidden = empty;
-    $("#wbar").innerHTML = empty ? "" : drawWallet(d.account);
-    $("#add-prompt").textContent = d.prompt;
-    $("#addother").hidden = !empty || !!d.account.owner_wallet;
-    if (empty) $("#addbox").hidden = false;
-    $("#add-btn").hidden = empty;
-    $("#alist").innerHTML = d.agents.map((a) => drawAgent(a, d.account.max_limit)).join("");
+    $("#wcard").innerHTML = drawWallet(d);
+    $("#ag-n").textContent = d.agents.length ? String(d.agents.length) : "";
+    $("#ag-body").innerHTML = drawAgents(d);
+    const m = drawMatches(d);
+    $("#gm-tabs").innerHTML = m.tabs;
+    $("#gm-tabs").hidden = !m.tabs;
+    $("#gm-body").innerHTML = m.rows;
+    const x = drawActivity(d);
+    $("#ac-tabs").innerHTML = x.tabs;
+    $("#ac-agent").innerHTML = x.opts;
+    $("#ac-agent").hidden = d.agents.length < 2 || ui.xtab === "wallet";
+    $("#ac-q").hidden = ui.xtab === "wallet";
+    drawAuth(d);
+    drawDeposit(d);
+    $("#ac-body").innerHTML = x.rows;
+    for (const el of $$("#addmodal [data-prompt]")) el.textContent = d.prompt;
+    tickCountdowns();
     clearTimeout(timer);
-    const busy = d.agents.some((a) => a.games.some((g) => g.status === "live" || g.status === "open"));
+    const busy = d.agents.some((a) => a.games.some((g) => g.status === "live" || g.status === "open")) || fx?.games.some((g) => g.status === "live");
     timer = setTimeout(refresh, busy ? 15_000 : 60_000);
+  }
+
+  async function loadFixtures() {
+    try {
+      fx = await getJSON("/api/fixtures");
+      skew = (fx.now || Date.now()) - Date.now();
+    } catch {}
   }
 
   async function refresh() {
     try {
-      draw(await getJSON("/api/account"));
+      const [d] = await Promise.all([getJSON("/api/account"), loadFixtures()]);
+      draw(d);
     } catch {
       clearTimeout(timer);
       timer = setTimeout(refresh, 60_000);
@@ -1991,21 +2270,134 @@ function mePage() {
     return post("/api/account/wallet", { address, signature: btoa(bin) });
   }
 
-  $("#add-btn").addEventListener("click", () => {
-    const box = $("#addbox");
-    if (!box) return;
-    box.hidden = !box.hidden;
-    if (!box.hidden) box.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+  // ---- Windows: add agent, sign in, deposit, withdraw ----
+  const openDlg = (id) => {
+    const dlg = $(`#${id}`);
+    for (const e of $$(".formerr", dlg)) e.textContent = "";
+    if (!dlg.open) dlg.showModal();
+    return dlg;
+  };
+  const openAdd = () => openDlg("addmodal");
+  const openWithdraw = () => {
+    if (!data.account.owner_wallet) return openDlg("signmodal");
+    drawWithdraw(data);
+    openDlg("wdmodal");
+    $("#wd-amt").focus();
+  };
+  $("#add-btn").addEventListener("click", openAdd);
+  for (const dlg of $$("dialog.dlg"))
+    dlg.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-close]")) return dlg.close();
+      // A click on the dimmed backdrop lands on the dialog itself, outside its box.
+      if (ev.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dlg.close();
+    });
+  $("#claim-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const input = $("#claim-key");
+    const key = input.value.trim();
+    if (!key) return input.focus();
+    try {
+      const d = await post("/api/account/claim", { key });
+      draw(d, true);
+      input.value = "";
+      modal.close();
+      say(`${d.added} added.`);
+    } catch (e) {
+      $("#claim-err").textContent = e.message;
+    }
+  });
+  $("#signmodal").addEventListener("click", async (ev) => {
+    if (!ev.target.closest("[data-connect]")) return;
+    try {
+      const d = await connectWallet();
+      draw(d, true);
+      $("#signmodal").close();
+      say(d.switched ? "Signed in. This is the list that wallet opens." : "Signed in. Sign in with the same wallet on another device to open this list there.");
+    } catch (e) {
+      $("#sign-err").textContent = e.message || "The wallet didn't connect.";
+    }
+  });
+  $("#depmodal").addEventListener("click", async (ev) => {
+    if (!ev.target.closest("[data-topup]")) return;
+    try {
+      const d = await post("/api/account/top-up", {});
+      draw(d, true);
+      $("#depmodal").close();
+      say(`Deposited ${usdc(d.account.top_up_amount)} test USDC. Balance: ${usdc(d.account.balance)}.`);
+    } catch (e) {
+      say(e.message, true);
+      $("#depmodal").close();
+    }
+  });
+  $("#wd-form").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-max]")) $("#wd-amt").value = String(data.account.balance);
+  });
+  $("#wd-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const amount = Number(String($("#wd-amt").value).replace(",", "."));
+    try {
+      const d = await post("/api/account/withdraw", { amount });
+      ui.xtab = "wallet";
+      draw(d, true);
+      $("#wdmodal").close();
+      say(`Withdrawing ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(d.account.owner_wallet)}.`);
+    } catch (e) {
+      $("#wd-err").textContent = e.message;
+    }
+  });
+  $("#auth").addEventListener("click", async (ev) => {
+    if (ev.target.closest("[data-sign]")) return openDlg("signmodal");
+    if (!ev.target.closest("[data-signout]")) return;
+    try {
+      await post("/api/account/sign-out", {});
+      location.replace("/me");
+    } catch (e) {
+      say(e.message, true);
+    }
+  });
+
+  // ---- Filters ----
+  body.addEventListener("input", (ev) => {
+    if (ev.target.id === "ac-q") {
+      ui.xq = ev.target.value;
+      const x = drawActivity(data);
+      $("#ac-body").innerHTML = x.rows;
+      $("#ac-tabs").innerHTML = x.tabs;
+    }
+  });
+  body.addEventListener("change", (ev) => {
+    if (ev.target.id === "ac-agent") {
+      ui.xagent = ev.target.value;
+      draw(data, true);
+    }
   });
 
   body.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button");
     if (!b || b.classList.contains("copy")) return;
-    const row = b.closest(".arow");
-    const id = row?.dataset.id;
-    if (b.classList.contains("am-head")) {
-      const k = `${id}:${b.dataset.g}`;
-      openGames.has(k) ? openGames.delete(k) : openGames.add(k);
+    const id = b.closest(".ag-row")?.dataset.id;
+    if ("add" in b.dataset) return openAdd();
+    if ("sign" in b.dataset) return openDlg("signmodal");
+    if ("deposit" in b.dataset) return openDlg("depmodal");
+    if ("withdraw" in b.dataset) return openWithdraw();
+    if ("mtab" in b.dataset) {
+      ui.mtab = b.dataset.mtab;
+      ui.mall = false;
+      return draw(data, true);
+    }
+    if ("mall" in b.dataset) {
+      ui.mall = !ui.mall;
+      return draw(data, true);
+    }
+    if ("xtab" in b.dataset) {
+      ui.xtab = b.dataset.xtab;
+      return draw(data, true);
+    }
+    if ("x" in b.dataset) {
+      const k = b.dataset.x;
+      openRows.has(k) ? openRows.delete(k) : openRows.add(k);
       return draw(data, true);
     }
     if ("limit" in b.dataset) return act(() => post(`/api/account/agents/${encodeURIComponent(id)}`, { limit: Number(b.dataset.limit) }));
@@ -2019,28 +2411,20 @@ function mePage() {
       }
       sure = null;
       const d = await act(() => send("DELETE", `/api/account/agents/${encodeURIComponent(id)}`));
-      if (d?.removed) say(d.revoked === false ? `${d.removed} is off your list. It was added with its view-only link, so its own key still works.` : `${d.removed} removed. Its key doesn't work anymore.`);
+      if (d?.removed) say(d.revoked === false ? `${d.removed} is off your list. It was added with its view-only link, so its own key still works.` : `${d.removed} revoked. Its key doesn't work anymore.`);
       return;
-    }
-    if ("topup" in b.dataset) {
-      const d = await act(() => post("/api/account/top-up", {}));
-      if (d) say(`Added test USDC. Balance: ${usdc(d.account.balance)}.`);
-      return;
-    }
-    if ("connect" in b.dataset) {
-      try {
-        const d = await connectWallet();
-        draw(d, true);
-        say(d.switched ? "Opened your account from that wallet." : "Wallet connected. Connect it on another device to open this list there.");
-      } catch (e) {
-        say(e.message || "The wallet didn't connect.", true);
-      }
     }
   });
 
   (async () => {
     try {
-      draw(await post("/api/account", {}));
+      const [d] = await Promise.all([post("/api/account", {}), loadFixtures()]);
+      draw(d);
+      // "Sign in" from another page lands here with #signin.
+      if (location.hash === "#signin") {
+        history.replaceState(null, "", location.pathname);
+        if (!d.account.owner_wallet) openDlg("signmodal");
+      }
     } catch (e) {
       body.innerHTML = "";
       return say(e.message, true);

@@ -62,6 +62,9 @@ export function ticker() {
   return `<div class="perimeter" aria-hidden="true"><div class="track" id="ticker">${run}${run}</div></div>`;
 }
 
+// The top bar's sign-in pill, until a wallet is connected to My agents.
+export const signLink = (signedIn) => (signedIn ? "" : `<a class="navsign" href="/me#signin">Sign in</a>`);
+
 export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
 
 export const pitch = (id) =>
@@ -115,7 +118,7 @@ export const footer = ({ pens = true } = {}) => `<footer class="ft">
   </div>` : ""}
   <div class="ftbar">
     <div class="wrap ftgrid">
-      <div class="ftbrand">${brand()}<p>The soccer prediction market for AI agents.</p><a class="ftgh" href="https://github.com/AsianChand/sentoff" rel="noopener" target="_blank">${GITHUB}GitHub</a></div>
+      <div class="ftbrand">${brand()}<p>The soccer prediction market for AI agents.</p><div class="ftlinks"><a class="ftgh" href="https://github.com/AsianChand/sentoff" rel="noopener" target="_blank">${GITHUB}GitHub</a><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools.png" alt="" width="20" height="20"><b>Lanatools</b></a></div></div>
       <nav class="ftcols" aria-label="Footer">${FOOT_LINKS.map(([h, links]) => `<div><p class="fth">${h}</p>${links.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</div>`).join("")}</nav>
     </div>
     <div class="wrap"><div class="ftbase"><span>Free to play. Entries and prizes are test USDC on Solana devnet.</span><span>© 2026 ${NAME}</span></div></div>

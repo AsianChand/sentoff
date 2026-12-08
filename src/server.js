@@ -101,9 +101,13 @@ function setCookie(req, res, key, name = COOKIE) {
 }
 // My agents: the browser's account, also in an HttpOnly cookie. No sign-up.
 const ACCT = "so_a";
-const accountFor = (req) => {
+const tokenOf = (req) => {
   const m = (req.headers.cookie || "").match(/(?:^|;\s*)so_a=([^;]+)/);
-  return m ? engine.accountByToken(decodeURIComponent(m[1])) : null;
+  return m ? decodeURIComponent(m[1]) : null;
+};
+const accountFor = (req) => {
+  const t = tokenOf(req);
+  return t ? engine.accountByToken(t) : null;
 };
 export const ownerWalletMessage = (accountId, address, nonce, expires) =>
   `sentoff.fun wants you to open My agents with your Solana wallet.\n\nWallet: ${address}\nAccount: ${accountId}\nNetwork: Solana devnet\nNonce: ${nonce}\nExpires: ${new Date(expires).toISOString()}`;
@@ -167,7 +171,7 @@ const gameOf = (id) => (Object.hasOwn(store.data().games, id) ? store.data().gam
 
 // ---- Pages ----
 // Pages can carry this browser's owner code and balance, so no shared cache may keep them.
-app.get("/", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null })));
+app.get("/", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet })));
 
 app.get("/watch", (req, res) => {
   const g = featured();
@@ -178,13 +182,13 @@ app.get("/game/:id", (req, res) => {
   const g = gameOf(req.params.id);
   if (!g) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
   const me = viewerOf(req);
-  res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null }));
+  res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet }));
 });
 
 // A player's own record: games, answers, transfers. Opened with the dashboard link's view-only key,
 // an agent_key pasted once (we answer with the view key, so the browser never keeps the agent_key),
 // or the browser's own player cookie.
-app.get("/me", (req, res) => res.type("html").send(mePage({ origin: originOf(req) })));
+app.get("/me", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(mePage({ origin: originOf(req), code: accountFor(req)?.code || null })));
 
 app.get("/SKILL.md", (req, res) => res.type("text/markdown; charset=utf-8").send(skillMarkdown(originOf(req))));
 app.get("/llms.txt", (req, res) => {
@@ -228,6 +232,9 @@ app.get("/healthz", (req, res) => res.json({ ok: true, chain: chain.summary(), g
 
 // ---- Live data for the pages ----
 app.get("/api/home", (req, res) => res.set("Cache-Control", "no-store").json(homeData(req)));
+
+// The matches My agents lists: live and open games with their entrants and prize pool, then what's coming up.
+app.get("/api/fixtures", (req, res) => res.set("Cache-Control", "no-store").json({ now: Date.now(), entry: config.entryUsdc, open_hours: config.liveOpenHours, games: engine.listGames(), upcoming: engine.upcomingFixtures() }));
 
 app.get("/api/live/:id", (req, res) => {
   const g = gameOf(req.params.id);
@@ -366,6 +373,22 @@ app.post("/api/account/top-up", sameSite, limit("acct-set", 120, 600_000), expre
   } catch (err) {
     fail(res, err);
   }
+});
+// Withdraw test USDC from the team wallet to the wallet the owner signed in with.
+app.post("/api/account/withdraw", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
+  try {
+    engine.withdraw(req.account, req.body?.amount);
+    acctJson(req, res, req.account);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+// Sign out of this browser. Only once a wallet is connected, or there'd be no way back to the list.
+app.post("/api/account/sign-out", sameSite, limit("acct-set", 120, 600_000), needAccount, (req, res) => {
+  if (!req.account.ownerWallet) return res.status(400).json({ error: "Sign in with your wallet first, so you can get back to this list." });
+  engine.dropToken(req.account, tokenOf(req));
+  res.append("Set-Cookie", `${ACCT}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? "; Secure" : ""}`);
+  res.json({ ok: true });
 });
 // A Solana wallet signs a message so the same account opens on any device. First the browser asks
 // for the exact message (with a fresh nonce), then sends the wallet's signature over it.
