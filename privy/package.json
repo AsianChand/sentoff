@@ -1,0 +1,19 @@
+{
+  "name": "sentoff-privy",
+  "private": true,
+  "type": "module",
+  "description": "Builds public/privy.js: the Privy sign-in island for My agents.",
+  "scripts": {
+    "build": "rm -rf ../public/privy && esbuild entry.jsx --bundle --splitting --format=esm --minify --target=es2020 --define:process.env.NODE_ENV='\"production\"' --define:global=globalThis --jsx=automatic --entry-names=signin --chunk-names=c-[hash] --outdir=../public/privy"
+  },
+  "dependencies": {
+    "@privy-io/react-auth": "^3.52.2",
+    "@solana-program/memo": "^0.16.0",
+    "@solana-program/system": "^0.16.0",
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

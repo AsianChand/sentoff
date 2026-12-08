@@ -723,6 +723,15 @@ a.mrow:hover { background: var(--coal-3); }
 .acct-msg { margin: -6px 0 16px; font-weight: 600; color: var(--lime); }
 .acct-msg.err { color: #ff7a70; }
 .acct-msg[hidden] { display: none; }
+/* Signed out, My agents is only this card. */
+.gate { max-width: 480px; margin: clamp(24px, 6vh, 72px) auto 24px; padding: 32px; border-radius: 24px; background: var(--coal); border: 1px solid var(--coal-3); display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.gate[hidden], #dash[hidden] { display: none; }
+.gate h1 { font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; margin: 4px 0 0; }
+.gate-lead { margin: 0 0 6px; color: var(--muted); font-size: 16px; }
+.gate .ticks { margin-bottom: 10px; }
+.gate .btn.wide[disabled] { opacity: 0.7; cursor: progress; }
+.gate-note { margin: 0; font-size: 13.5px; color: var(--muted); align-self: center; text-align: center; }
+.gate .formerr { font-size: 14px; color: #ff7a70; align-self: center; text-align: center; }
 .lab { display: block; font: 600 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 
 /* Team wallet: the balance on the left, the address and what to do with it on the right. */
@@ -1172,6 +1181,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .nextgame .board .yn button { padding: 10px 0; }
 .nextgame .board .foot { margin-top: 16px; }
 @media (max-width: 600px) {
+  .gate { padding: 24px 20px; border-radius: 20px; margin-top: 16px; }
   .nextgame .board { padding: 18px 18px 20px; }
   .nextgame .board .q { margin: 10px 0 18px; }
 }

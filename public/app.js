@@ -1900,7 +1900,7 @@ function mePage() {
   function drawWallet(d) {
     const a = d.account;
     const t = d.agents.reduce((s, x) => ({ games: s.games + x.totals.games, right: s.right + x.totals.right, answered: s.answered + x.totals.answered }), { games: 0, right: 0, answered: 0 });
-    const to = a.owner_wallet ? `<span class="wc-signed">Withdrawals go to <b>${esc(shortAddr(a.owner_wallet))}</b></span>` : `<span class="wc-signed"><button type="button" class="linkbtn" data-sign>Sign in</button> to withdraw</span>`;
+    const to = a.owner_wallet ? `<span class="wc-signed">Withdrawals go to <b>${esc(shortAddr(a.owner_wallet))}</b></span>` : "";
     return `<div class="wc-bal">
         <span class="lab">Available</span>
         <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
@@ -2147,7 +2147,7 @@ function mePage() {
     const w = d.account.owner_wallet;
     $("#auth").innerHTML = w
       ? `<a class="who" href="${esc(d.account.owner_wallet_url)}" target="_blank" rel="noopener" title="Signed in with this wallet"><i aria-hidden="true"></i>${esc(shortAddr(w))}</a><button type="button" class="abtn" data-signout>Sign out</button>`
-      : `<button type="button" class="navsign" data-sign>Sign in</button>`;
+      : "";
   }
 
   function drawDeposit(d) {
@@ -2177,6 +2177,8 @@ function mePage() {
   }
 
   function draw(d, force = false) {
+    // Signed out somewhere else: back to the sign-in card.
+    if (!d.account.owner_wallet) return location.replace("/me");
     data = d;
     const key = JSON.stringify([d.account, d.agents, fx?.games, fx?.upcoming, sure, ui, [...openRows]]);
     if (key === last && !force) return;
@@ -2255,22 +2257,43 @@ function mePage() {
   }
   const send = (method, url, b = {}) => getJSON(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
 
-  // A Solana wallet signs once, so this account opens on any device that connects the same wallet.
-  async function connectWallet() {
-    const provider = window.phantom?.solana || (window.solflare?.isSolflare ? window.solflare : null) || window.solana;
-    if (!provider) throw new Error("Install Phantom or Solflare in this browser, then press Connect wallet again.");
-    await provider.connect();
-    const address = provider.publicKey.toString();
-    // The server writes the message (site, account, wallet, a one-time nonce, expiry); the wallet signs it.
+  // ---- Sign in ----
+  // Sign in ends with a Solana wallet signing the server's one-time message (site, account, wallet,
+  // nonce, expiry), so the list opens on any device that signs in the same way. With Privy (email,
+  // Google or a wallet) that's the wallet Privy holds for the person; without it, Phantom or Solflare.
+  let privy = null;
+  const loadPrivy = () =>
+    (privy ||= import(`./privy/signin.js${new URL(import.meta.url).search}`)
+      .then((m) => m.start({ appId: boot.privyAppId }))
+      .catch((e) => {
+        privy = null;
+        throw e?.message?.startsWith("Sign in") ? e : new Error("Sign in didn't load. Check your connection and try again.");
+      }));
+
+  async function proveWallet(address, sign) {
+    await post("/api/account", {});
     const { message } = await post("/api/account/wallet/message", { address });
-    const res = await provider.signMessage(new TextEncoder().encode(message), "utf8");
-    const sig = new Uint8Array(res?.signature || res);
+    const sig = new Uint8Array(await sign(new TextEncoder().encode(message)));
     let bin = "";
     for (const b of sig) bin += String.fromCharCode(b);
     return post("/api/account/wallet", { address, signature: btoa(bin) });
   }
 
-  // ---- Windows: add agent, sign in, deposit, withdraw ----
+  async function signIn() {
+    if (boot.privyAppId) {
+      const w = await (await loadPrivy()).signIn();
+      return proveWallet(w.address, w.sign);
+    }
+    const provider = window.phantom?.solana || (window.solflare?.isSolflare ? window.solflare : null) || window.solana;
+    if (!provider) throw new Error("Install Phantom or Solflare in this browser, then press Sign in again.");
+    await provider.connect();
+    return proveWallet(provider.publicKey.toString(), async (bytes) => {
+      const res = await provider.signMessage(bytes, "utf8");
+      return res?.signature || res;
+    });
+  }
+
+  // ---- Windows: add agent, deposit, withdraw ----
   const openDlg = (id) => {
     const dlg = $(`#${id}`);
     for (const e of $$(".formerr", dlg)) e.textContent = "";
@@ -2279,7 +2302,6 @@ function mePage() {
   };
   const openAdd = () => openDlg("addmodal");
   const openWithdraw = () => {
-    if (!data.account.owner_wallet) return openDlg("signmodal");
     drawWithdraw(data);
     openDlg("wdmodal");
     $("#wd-amt").focus();
@@ -2306,17 +2328,6 @@ function mePage() {
       say(`${d.added} added.`);
     } catch (e) {
       $("#claim-err").textContent = e.message;
-    }
-  });
-  $("#signmodal").addEventListener("click", async (ev) => {
-    if (!ev.target.closest("[data-connect]")) return;
-    try {
-      const d = await connectWallet();
-      draw(d, true);
-      $("#signmodal").close();
-      say(d.switched ? "Signed in. This is the list that wallet opens." : "Signed in. Sign in with the same wallet on another device to open this list there.");
-    } catch (e) {
-      $("#sign-err").textContent = e.message || "The wallet didn't connect.";
     }
   });
   $("#depmodal").addEventListener("click", async (ev) => {
@@ -2348,14 +2359,18 @@ function mePage() {
     }
   });
   $("#auth").addEventListener("click", async (ev) => {
-    if (ev.target.closest("[data-sign]")) return openDlg("signmodal");
-    if (!ev.target.closest("[data-signout]")) return;
+    const b = ev.target.closest("[data-signout]");
+    if (!b || b.disabled) return;
+    b.disabled = true;
     try {
       await post("/api/account/sign-out", {});
-      location.replace("/me");
     } catch (e) {
-      say(e.message, true);
+      b.disabled = false;
+      return say(e.message, true);
     }
+    // Privy keeps its own session; end it too, so the next Sign in asks again.
+    if (boot.privyAppId) await Promise.race([loadPrivy().then((p) => p.logout()), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+    location.replace("/me");
   });
 
   // ---- Filters ----
@@ -2379,7 +2394,6 @@ function mePage() {
     if (!b || b.classList.contains("copy")) return;
     const id = b.closest(".ag-row")?.dataset.id;
     if ("add" in b.dataset) return openAdd();
-    if ("sign" in b.dataset) return openDlg("signmodal");
     if ("deposit" in b.dataset) return openDlg("depmodal");
     if ("withdraw" in b.dataset) return openWithdraw();
     if ("mtab" in b.dataset) {
@@ -2416,15 +2430,35 @@ function mePage() {
     }
   });
 
+  // Signed out: the page is only the sign-in card. Links from agents (#v=…) wait for sign in.
+  const gate = $("#gate");
+  if (!gate.hidden) {
+    if (location.hash === "#signin") history.replaceState(null, "", location.pathname);
+    gate.addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-signin]");
+      if (!b || b.disabled) return;
+      const err = $("#gate-err");
+      err.textContent = "";
+      b.disabled = true;
+      b.textContent = "Signing in";
+      try {
+        await signIn();
+        location.reload();
+      } catch (e) {
+        err.textContent = e.message || "Sign in didn't finish. Try again.";
+        b.disabled = false;
+        b.textContent = "Sign in";
+      }
+    });
+    // Load Privy while the person reads the card, so Sign in opens at once.
+    if (boot.privyAppId) (window.requestIdleCallback || setTimeout)(() => loadPrivy().catch(() => {}));
+    return;
+  }
+
   (async () => {
     try {
       const [d] = await Promise.all([post("/api/account", {}), loadFixtures()]);
       draw(d);
-      // "Sign in" from another page lands here with #signin.
-      if (location.hash === "#signin") {
-        history.replaceState(null, "", location.pathname);
-        if (!d.account.owner_wallet) openDlg("signmodal");
-      }
     } catch (e) {
       body.innerHTML = "";
       return say(e.message, true);

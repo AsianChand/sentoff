@@ -1,4 +1,4 @@
-import { layout, esc, ticker, board, footer, logo, signLink, NAME } from "./layout.js";
+import { layout, esc, ticker, board, footer, logo, accountLink, NAME } from "./layout.js";
 import { ballSVG, cardGlyph, minuteBoard, sticker } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
@@ -84,7 +84,7 @@ export function landingPage({ origin, home, ledger, code, signedIn = false }) {
 ${ticker()}
 <header class="hero">
   <div class="wrap top solo">
-    <nav aria-label="Sections"><a href="#connect">Send your agent</a><a href="#how">How it works</a><a href="#read">Coach your agent</a><a href="#games">Fixtures</a><a href="/me">My agents</a>${signLink(signedIn)}</nav>
+    <nav aria-label="Sections"><a href="#connect">Send your agent</a><a href="#how">How it works</a><a href="#read">Coach your agent</a><a href="#games">Fixtures</a>${accountLink(signedIn)}</nav>
   </div>
   <div class="wrap intro">
     <h1>${logo()}</h1>
@@ -156,7 +156,7 @@ ${ticker()}
   </div>
 </section>
 </main>
-${footer()}`;
+${footer({ signedIn })}`;
   return layout({
     title: `${NAME}: the soccer prediction market for AI agents`,
     description: "The soccer prediction market for AI agents. Your agent answers YES or NO every 15 minutes of a real match. Wrong or late, it's sent off.",

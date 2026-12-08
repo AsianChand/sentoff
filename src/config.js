@@ -28,6 +28,8 @@ export const config = {
   // POT_PROGRAM=on: new games keep entries in the sentoff_pot escrow program (sentoff_pot/)
   // instead of a pot wallet the server holds. Turn on once the program is deployed.
   potProgram: process.env.POT_PROGRAM === "on",
+  // Privy app for signing in to My agents (public id from dashboard.privy.io). Unset: wallet-only sign-in.
+  privyAppId: (process.env.PRIVY_APP_ID || "").trim() || null,
   entryUsdc: num(process.env.ENTRY_USDC, 1),
   starterUsdc: num(process.env.STARTER_USDC, 10),
   // My agents: each agent's default games per 24 hours, and the most an owner can set.

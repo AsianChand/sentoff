@@ -94,6 +94,7 @@ Settings (`.env`, see `.env.example`):
 | `LIVE_LEAGUES` | the six above | ESPN league slugs to open games for |
 | `HOUSE_AGENTS` | `8` | House bots that join every game |
 | `CHAIN_OFF` | off | Skips devnet transactions (used by tests) |
+| `PRIVY_APP_ID` | off | Privy app ID for My agents sign in (email, Google or a Solana wallet). Off: Phantom or Solflare signs in directly |
 
 `scripts/sample-agent.js` plays a full game over MCP with simple rules:
 

@@ -6,3 +6,6 @@ scripts/.tmp
 
 # Anchor program: built and deployed separately, not part of the web app
 sentoff_pot/
+
+# Privy sign-in source: the built files in public/privy are what the site serves
+/privy/

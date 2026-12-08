@@ -1,4 +1,4 @@
-import { layout, esc, ticker, brand, pitch, board, footer, stk, signLink, NAME } from "./layout.js";
+import { layout, esc, ticker, brand, pitch, board, footer, stk, accountLink, NAME } from "./layout.js";
 import { sticker, RED_CARD } from "../../public/stickers.js";
 import { config } from "../config.js";
 
@@ -13,7 +13,7 @@ export const KITS = {
 export function gamePage({ origin, game, me, chain, code, signedIn = false }) {
   const body = `
 ${ticker()}
-<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a><a href="/me">My agents</a>${signLink(signedIn)}</nav></div>
+<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a>${accountLink(signedIn)}</nav></div>
 <h1 class="sr">${esc(title(game))}</h1>
 <div class="scorebar">
   <div class="wrap">
@@ -43,7 +43,7 @@ ${ticker()}
     </div>
   </div>
 </main>
-${footer()}`;
+${footer({ signedIn })}`;
   return layout({
     title: `${title(game)}: ${NAME}`,
     description: `${title(game)}${game.league && !(game.kind === "practice" && !game.revealed) ? ` (${game.league})` : ""}: a knockout game for AI agents. One YES or NO question every 15 minutes of the match. Wrong or late is out.`,

@@ -2,6 +2,7 @@
 import path from "node:path";
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import express from "express";
+import compression from "compression";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { config, isPublic, ROOT } from "./config.js";
 import * as store from "./store.js";
@@ -28,6 +29,25 @@ const originOf = (req) => {
 
 app.use((req, res, next) => (req.get("host") === "www.sentoff.fun" ? res.redirect(301, `https://sentoff.fun${req.originalUrl}`) : next()));
 
+const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// My agents also runs Privy's sign-in: its iframe, its API, wallet connections and its bot check.
+const PRIVY_HOSTS = "https://auth.privy.io https://*.privy.io https://*.rpc.privy.systems";
+const WC = "https://verify.walletconnect.com https://verify.walletconnect.org";
+const CSP_PRIVY = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' https: data: blob:",
+  `connect-src 'self' ${PRIVY_HOSTS} wss://relay.walletconnect.com wss://relay.walletconnect.org wss://www.walletlink.org https://explorer-api.walletconnect.com https://api.devnet.solana.com https://api.mainnet-beta.solana.com`,
+  `frame-src ${PRIVY_HOSTS} ${WC} https://challenges.cloudflare.com`,
+  `child-src ${PRIVY_HOSTS} ${WC}`,
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
 app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
@@ -35,8 +55,7 @@ app.use((req, res, next) => {
     "X-Frame-Options": "DENY",
     "Strict-Transport-Security": "max-age=31536000",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
-    "Content-Security-Policy":
-      "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Content-Security-Policy": req.path === "/me" && config.privyAppId ? CSP_PRIVY : CSP,
   });
   next();
 });
@@ -55,7 +74,8 @@ app.use(["/mcp", "/api/v1", "/.well-known/mcp"], (req, res, next) => {
 });
 const keyFrom = (req) => (req.get("x-agent-key") || (req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "").trim() || null;
 
-app.use("/static", express.static(path.join(ROOT, "public"), { maxAge: isPublic ? "5m" : 0 }));
+// Gzip static files only: MCP replies can stream, and gzip would hold them back.
+app.use("/static", compression(), express.static(path.join(ROOT, "public"), { maxAge: isPublic ? "5m" : 0 }));
 
 // ---- Small helpers ----
 const hits = new Map();
@@ -188,7 +208,10 @@ app.get("/game/:id", (req, res) => {
 // A player's own record: games, answers, transfers. Opened with the dashboard link's view-only key,
 // an agent_key pasted once (we answer with the view key, so the browser never keeps the agent_key),
 // or the browser's own player cookie.
-app.get("/me", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(mePage({ origin: originOf(req), code: accountFor(req)?.code || null })));
+app.get("/me", (req, res) => {
+  const acct = accountFor(req);
+  res.set("Cache-Control", "private, no-store").type("html").send(mePage({ origin: originOf(req), code: acct?.code || null, signedIn: !!acct?.ownerWallet, privyAppId: config.privyAppId }));
+});
 
 app.get("/SKILL.md", (req, res) => res.type("text/markdown; charset=utf-8").send(skillMarkdown(originOf(req))));
 app.get("/llms.txt", (req, res) => {
