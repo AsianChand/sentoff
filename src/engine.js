@@ -438,6 +438,28 @@ function openRound(g, n) {
   changed(g.id);
 }
 
+// Open rounds still asking a retired one-event question ("win a corner", "have a shot on target")
+// get a fresh question, but only while house bots are the only ones who answered it.
+function refreshRetiredQuestions() {
+  let n = 0;
+  for (const g of Object.values(db().games)) {
+    if (g.status === "finished") continue;
+    for (const round of g.rounds) {
+      const q = round.question;
+      if (round.status !== "open" || !q || q.min || !/^(sot|corner)_(home|away)$/.test(q.type)) continue;
+      if (Object.keys(round.answers || {}).some((id) => db().players[id]?.kind !== "house")) continue;
+      const prev = round.n > 1 ? g.rounds[round.n - 2].question?.type : null;
+      round.answers = {};
+      round.question = pickQuestion(ROUNDS[round.n - 1], { rates: g.rates, names: namesFor(g), score: { home: g.state.home.score, away: g.state.away.score }, live: liveContext(g) }, prev);
+      n++;
+    }
+  }
+  if (n) {
+    console.log(`[sentoff] ${n} open round(s) got a fresh question`);
+    store.save();
+  }
+}
+
 const STALE_MS = 75_000;
 export function answer(player, gameId, roundNo, value) {
   const g = getGame(gameId);
@@ -954,6 +976,7 @@ export function start() {
   adoptEscrow();
   // Games in play get a grace period after a restart before ESPN's clock counts as stale.
   for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "live") g.freshAt = Date.now();
+  refreshRetiredQuestions();
   // Re-arm house bots for rounds that were open when the server stopped.
   for (const g of Object.values(db().games)) for (const r of g.rounds) if (r.status === "open" && g.status !== "finished") scheduleHouse(g, r.n);
   const safe = (fn) => () => Promise.resolve().then(fn).catch((err) => console.error("[sentoff] tick:", err));
