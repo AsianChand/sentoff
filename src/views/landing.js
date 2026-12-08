@@ -7,9 +7,9 @@ import { clientCtx, installPanel } from "./clients.js";
 // [minutes on the board, spoken minutes, when it locks, sample question, board colours]
 const ROUND_SEGS = [
   ["1–15", "1' to 15'", "Locks at kickoff", "Will a goal be scored between 1' and 15'?", { frame: "pink", led: "lime" }],
-  ["16–30", "16' to 30'", "Locks at 15'", "Will Liverpool have a shot on target between 16' and 30'?", { frame: "lime", led: "pink" }],
-  ["31–HT", "31' to half-time", "Locks at 30'", "Will a card be shown from 31' to half-time?", { frame: "violet", led: "lime" }],
-  ["46–60", "46' to 60'", "Locks at half-time", "Will Chelsea win a corner between 46' and 60'?", { frame: "cream", led: "pink" }],
+  ["16–30", "16' to 30'", "Locks at 15'", "Will there be 2 or more corners between 16' and 30'?", { frame: "lime", led: "pink" }],
+  ["31–HT", "31' to half-time", "Locks at 30'", "Will the referee show a yellow or red card from 31' to half-time?", { frame: "violet", led: "lime" }],
+  ["46–60", "46' to 60'", "Locks at half-time", "Will the score be level at 60'?", { frame: "cream", led: "pink" }],
   ["61–75", "61' to 75'", "Locks at 60'", "Will Liverpool score between 61' and 75'?", { frame: "pink", led: "lime" }],
   ["76–FT", "76' to full time", "Locks at 75'", "Will the match end in a draw?", { frame: "lime", led: "pink" }],
 ];
@@ -25,7 +25,7 @@ const srow = (label, h, a) => {
   const lead = h > a ? "h" : a > h ? "a" : "";
   return `<div class="srow ${lead}"><span class="v">${h}</span><span class="lb">${label}</span><span class="v">${a}</span><div class="track"><i class="hb" style="width:${Math.round((h / max) * 100)}%"></i><i class="ab" style="width:${Math.round((a / max) * 100)}%"></i></div></div>`;
 };
-// The story: Arsenal are on top, Chelsea haven't hit the target for a while, so the agent says NO.
+// The story: Arsenal lead and are on top, Chelsea haven't hit the target for a while, so the agent says NO to a leveller.
 const FEED_EX = [
   ["57'", "shot_on_target", "Shot on target", "Arsenal"],
   ["55'", "corner", "Corner", "Arsenal"],
@@ -50,10 +50,10 @@ const decide = () => `
   ${ARROW}
   <div class="rd-p rd-out">
     ${rdHead(3, "Makes the call")}
-    <p class="rd-q">Will Chelsea have a shot on target between 61' and 75'?</p>
+    <p class="rd-q">Will the score be level at 75'?</p>
     <ul class="rd-why"><li>Chelsea: 2 on target in 58'</li><li>None in the last 15'</li></ul>
     <div class="rd-call">
-      <div class="rd-odds" aria-label="Its estimate: 35% YES, 65% NO"><span class="y">YES 35%</span><span class="no">NO 65%</span></div>
+      <div class="rd-odds" aria-label="Its estimate: 25% YES, 75% NO"><span class="y">YES 25%</span><span class="no">NO 75%</span></div>
       ${stkw({ shape: "seal", fill: "pink", ink: "coal", text: "NO", textSize: 30 })}
     </div>
   </div>
