@@ -2266,16 +2266,17 @@ function mePage() {
   const send = (method, url, b = {}) => getJSON(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
 
   // ---- Sign in ----
-  // Sign in ends with a Solana wallet signing the server's one-time message (site, account, wallet,
-  // nonce, expiry), so the list opens on any device that signs in the same way. With Privy (email,
-  // Google or a wallet) that's the wallet Privy holds for the person; without it, Phantom or Solflare.
+  // Every sign in ends with a Solana wallet signing the server's one-time message (site, account,
+  // wallet, nonce, expiry), so the list opens on any device that signs in the same way. Phantom,
+  // Solflare, Backpack and any other Wallet Standard wallet sign directly. Google goes through Privy,
+  // which gives the person a built-in Solana wallet to sign with (and to withdraw to).
   let privy = null;
   const loadPrivy = () =>
     (privy ||= import(`./privy/signin.js${new URL(import.meta.url).search}`)
       .then((m) => m.start({ appId: boot.privyAppId }))
       .catch((e) => {
         privy = null;
-        throw e?.message?.startsWith("Sign in") ? e : new Error("Sign in didn't load. Check your connection and try again.");
+        throw /sign in/i.test(e?.message || "") ? e : new Error("Google sign in didn't load. Check your connection and try again.");
       }));
 
   async function proveWallet(address, sign) {
@@ -2287,13 +2288,49 @@ function mePage() {
     return post("/api/account/wallet", { address, signature: btoa(bin) });
   }
 
-  async function signIn() {
-    if (boot.privyAppId) {
-      const w = await (await loadPrivy()).signIn();
-      return proveWallet(w.address, w.sign);
-    }
-    const provider = window.phantom?.solana || (window.solflare?.isSolflare ? window.solflare : null) || window.solana;
-    if (!provider) throw new Error("Install Phantom or Solflare in this browser, then press Sign in again.");
+  // Wallet Standard: installed wallets announce themselves to the page, each with its own icon.
+  const found = [];
+  const onFound = new Set();
+  const walletApi = {
+    register(...ws) {
+      for (const w of ws) {
+        const solana = w?.chains?.some((c) => c.startsWith("solana:"));
+        const ok = w?.features?.["standard:connect"] && w.features["solana:signMessage"];
+        if (solana && ok && !/privy/i.test(w.name) && !found.includes(w)) found.push(w);
+      }
+      for (const fn of onFound) fn();
+      return () => {};
+    },
+  };
+  window.addEventListener("wallet-standard:register-wallet", (ev) => {
+    try {
+      ev.detail(walletApi);
+    } catch {}
+  });
+  try {
+    window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: walletApi }));
+  } catch {}
+
+  const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const here = () => `${origin}/me`;
+  const KNOWN = {
+    phantom: { name: "Phantom", legacy: () => (window.phantom?.solana?.isPhantom ? window.phantom.solana : null), get: "https://phantom.com/download", open: (u) => `https://phantom.app/ul/browse/${encodeURIComponent(u)}?ref=${encodeURIComponent(origin)}` },
+    solflare: { name: "Solflare", legacy: () => (window.solflare?.isSolflare ? window.solflare : null), get: "https://solflare.com/download", open: (u) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(u)}?ref=${encodeURIComponent(origin)}` },
+    backpack: { name: "Backpack", legacy: () => (window.backpack?.isBackpack ? window.backpack : null), get: "https://backpack.app/download", open: (u) => `https://backpack.app/ul/v1/browse/${encodeURIComponent(u)}?ref=${encodeURIComponent(origin)}` },
+  };
+  const std = (name) => found.find((w) => w.name.toLowerCase() === name.toLowerCase());
+
+  async function signInStd(w) {
+    const { accounts } = await w.features["standard:connect"].connect();
+    const account = accounts.find((a) => a.chains?.some((c) => c.startsWith("solana:"))) || accounts[0];
+    if (!account) throw new Error(`${w.name} didn't share an account. Unlock it and try again.`);
+    return proveWallet(account.address, async (bytes) => {
+      const [out] = await w.features["solana:signMessage"].signMessage({ account, message: bytes });
+      return out.signature;
+    });
+  }
+
+  async function signInLegacy(provider) {
     await provider.connect();
     return proveWallet(provider.publicKey.toString(), async (bytes) => {
       const res = await provider.signMessage(bytes, "utf8");
@@ -2376,8 +2413,9 @@ function mePage() {
       b.disabled = false;
       return say(e.message, true);
     }
-    // Privy keeps its own session; end it too, so the next Sign in asks again.
-    if (boot.privyAppId) await Promise.race([loadPrivy().then((p) => p.logout()), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+    // Google sign in keeps a Privy session too; end it, so the next Google sign in asks again.
+    if (boot.privyAppId && localStorage.getItem("sentoff.via") === "google") await Promise.race([loadPrivy().then((p) => p.logout()), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+    localStorage.removeItem("sentoff.via");
     location.replace("/me");
   });
 
@@ -2442,24 +2480,113 @@ function mePage() {
   const gate = $("#gate");
   if (!gate.hidden) {
     if (location.hash === "#signin") history.replaceState(null, "", location.pathname);
+    const err = $("#gate-err");
+    const hash = /[#&]v=/.test(location.hash) ? location.hash : "";
+    const done = () => location.replace(`/me${hash}`);
+    const lock = (row, text) => {
+      for (const b of $$("button", gate)) b.disabled = !!row;
+      for (const r of $$(".wrow.busy, .gbtn.busy", gate)) r.classList.remove("busy");
+      if (row) {
+        row.classList.add("busy");
+        const hint = $(".whint", row) || $("span", row);
+        row.dataset.was ??= hint.textContent;
+        hint.textContent = text;
+      } else for (const r of $$("[data-was]", gate)) (($(".whint", r) || $("span", r)).textContent = r.dataset.was), delete r.dataset.was;
+    };
+    const fail = (e) => {
+      lock(null);
+      paintWallets();
+      err.textContent = e?.message || "Sign in didn't finish. Try again.";
+    };
+
+    // Rows for Phantom, Solflare and Backpack, then any other wallet in this browser under More.
+    function paintWallets() {
+      for (const row of $$("[data-wallet]", gate)) {
+        if (row.classList.contains("busy")) continue;
+        const k = KNOWN[row.dataset.wallet];
+        const w = k ? std(k.name) : found.find((x) => x.name === row.dataset.wallet);
+        if (w?.icon && !$(".wico img", row)) $(".wico", row).innerHTML = `<img src="${esc(w.icon)}" alt="">`;
+        const ready = !!(w || k?.legacy());
+        $(".whint", row).textContent = ready ? "" : MOBILE ? "Open app" : "Install";
+        row.classList.toggle("off", !ready);
+      }
+      const box = $("#wmore");
+      const others = found.filter((w) => !Object.values(KNOWN).some((k) => k.name.toLowerCase() === w.name.toLowerCase()));
+      const have = new Set($$("[data-wallet]", box).map((r) => r.dataset.wallet));
+      for (const w of others)
+        if (!have.has(w.name)) box.insertAdjacentHTML("beforeend", `<button type="button" class="wrow" data-wallet="${esc(w.name)}"><span class="wico"><img src="${esc(w.icon)}" alt=""></span><span class="wname">${esc(w.name)}</span><span class="whint"></span><svg class="warr" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`);
+      if (!others.length && !$(".wnone", box)) box.innerHTML = `<p class="wnone">No other Solana wallets in this browser. Any wallet that supports Solana sign-in shows up here once it's installed.</p>`;
+      if (others.length) $(".wnone", box)?.remove();
+    }
+    onFound.add(paintWallets);
+    paintWallets();
+    // Some wallets announce themselves a moment after the page loads.
+    setTimeout(paintWallets, 600);
+
     gate.addEventListener("click", async (ev) => {
-      const b = ev.target.closest("[data-signin]");
+      const b = ev.target.closest("button");
       if (!b || b.disabled) return;
-      const err = $("#gate-err");
       err.textContent = "";
-      b.disabled = true;
-      b.textContent = "Signing in";
+      if ("more" in b.dataset) {
+        const box = $("#wmore");
+        box.hidden = !box.hidden;
+        b.setAttribute("aria-expanded", String(!box.hidden));
+        b.textContent = box.hidden ? "More Solana wallets" : "Fewer wallets";
+        return;
+      }
+      if ("google" in b.dataset) {
+        lock(b, "Opening Google");
+        try {
+          const w = await (await loadPrivy()).google();
+          // Already logged in to Privy on this browser: no trip to Google needed.
+          if (w) {
+            await proveWallet(w.address, w.sign);
+            localStorage.setItem("sentoff.via", "google");
+            done();
+          }
+        } catch (e) {
+          fail(e);
+        }
+        return;
+      }
+      const id = b.dataset.wallet;
+      if (!id) return;
+      const k = KNOWN[id];
+      const w = k ? std(k.name) : found.find((x) => x.name === id);
+      const legacy = !w && k?.legacy();
+      if (!w && !legacy) {
+        // Not in this browser: on a phone, open Sent Off inside the wallet app; on a computer, get it.
+        if (MOBILE) location.href = k.open(here());
+        else window.open(k.get, "_blank", "noopener");
+        return;
+      }
+      lock(b, `Check ${w?.name || k.name}`);
       try {
-        await signIn();
-        location.reload();
+        await (w ? signInStd(w) : signInLegacy(legacy));
+        localStorage.removeItem("sentoff.via");
+        done();
       } catch (e) {
-        err.textContent = e.message || "Sign in didn't finish. Try again.";
-        b.disabled = false;
-        b.textContent = "Sign in";
+        fail(/reject|denied|cancel|closed/i.test(e?.message || "") ? new Error(`${w?.name || k.name} didn't sign. Press it again to retry.`) : e);
       }
     });
-    // Load Privy while the person reads the card, so Sign in opens at once.
-    if (boot.privyAppId) (window.requestIdleCallback || setTimeout)(() => loadPrivy().catch(() => {}));
+
+    // Back from Google: finish with the built-in wallet Privy made.
+    if (boot.privyAppId && /[?&]privy_oauth_code=/.test(location.search)) {
+      const g = $("[data-google]", gate);
+      lock(g, "Signing you in");
+      (async () => {
+        try {
+          const p = await loadPrivy();
+          const w = await p.wallet();
+          await proveWallet(w.address, w.sign);
+          localStorage.setItem("sentoff.via", "google");
+          done();
+        } catch (e) {
+          history.replaceState(null, "", location.pathname);
+          fail(e);
+        }
+      })();
+    }
     return;
   }
 
