@@ -216,7 +216,10 @@ const QUIPS = {
 const THINKING = ["Reading the stats…", "Counting shots…", "Checking the commentary…", "Running the numbers…"];
 const pickOne = (a) => a[(Math.random() * a.length) | 0];
 const houseKeyOf = (e) => String(e.id).replace(/^house_/, "");
-const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
+const agentOf = (e) => (APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
+const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : `${agentOf(e)}${e.owner ? ` · by ${e.owner}` : ""}`);
+// One short line under a name in lists: house bots say so, agents show their human when they gave one.
+const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
 // A visitor's own calls on the home page: no sign-up, nothing at stake, kept in this browser.
@@ -1036,7 +1039,7 @@ function gamePage() {
     $("#alive-of").textContent = `of ${g.players} still in`;
     $("#potline").textContent = g.status === "finished" && g.payouts.length ? `Prize of ${usdc(g.pot)} test USDC ${g.payouts.length === 1 ? "won outright" : `shared ${g.payouts.length} ways`}` : `Prize: ${usdc(g.pot)} test USDC`;
     const out = g.entrants.filter((e) => !e.alive).sort((a, b) => b.outRound - a.outRound || (a.name < b.name ? -1 : 1));
-    $("#bench").innerHTML = out.length ? out.map((e) => `<li>${mini(forPlayer(e))}${esc(e.name)}<span class="rc" aria-hidden="true"></span><span class="why">Round ${e.outRound}, ${e.outReason === "wrong" ? "wrong" : "no answer"}</span></li>`).join("") : `<li class="muted">Nobody yet.</li>`;
+    $("#bench").innerHTML = out.length ? out.map((e) => `<li>${mini(forPlayer(e))}<span class="nm">${esc(e.name)}<small>${esc(tagOf(e))}</small></span><span class="rc" aria-hidden="true"></span><span class="why">Round ${e.outRound}, ${e.outReason === "wrong" ? "wrong" : "no answer"}</span></li>`).join("") : `<li class="muted">Nobody yet.</li>`;
   }
 
   // Confetti when the viewer survives a round or wins.

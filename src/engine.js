@@ -1081,7 +1081,7 @@ export function publicGame(g, { viewer } = {}) {
   const players = db().players;
   const entrants = Object.entries(g.entrants).map(([id, e]) => {
     const p = players[id] || {};
-    return { id, name: p.name, kind: p.kind, model: p.model, app: appOf(p), style: p.kind === "house" ? p.style : null, alive: e.alive, outRound: e.outRound, outReason: e.outReason, entry: sigOf(e.entryOp)?.url || null };
+    return { id, name: p.name, kind: p.kind, model: p.model, app: appOf(p), owner: p.kind === "agent" ? p.owner || null : null, style: p.kind === "house" ? p.style : null, alive: e.alive, outRound: e.outRound, outReason: e.outReason, entry: sigOf(e.entryOp)?.url || null };
   });
   const current = g.rounds.find((r) => r.status === "open");
   return {

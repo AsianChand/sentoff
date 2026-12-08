@@ -543,6 +543,8 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .feed ul { max-height: 340px; font-size: 15px; }
 .bench li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .bench li .mini { width: 24px; filter: grayscale(0.2); }
+.bench li .nm { display: grid; min-width: 0; line-height: 1.2; }
+.bench li .nm small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bench li .rc { width: 11px; height: 15px; background: var(--red); border-radius: 2px; flex: none; transform: rotate(-8deg); margin-left: auto; }
 .bench li .why { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .feed li .t { font-family: var(--dot); color: var(--muted); margin-right: 8px; }

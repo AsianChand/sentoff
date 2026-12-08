@@ -37,6 +37,15 @@ test("questions resolve on the right window, stoppage time included", () => {
   assert.equal(resolveQuestion(q("goal_any", 4), final), "NO");
   assert.equal(resolveQuestion(q("win_home", 6, "home"), final), "YES");
   assert.equal(resolveQuestion(q("draw", 6), final), "NO");
+  // "k or more" lines and the score at the end of a window.
+  const qm = (type, round, min) => ({ type, round, min });
+  assert.equal(resolveQuestion(qm("card_any", 2, 1), final), "YES");
+  assert.equal(resolveQuestion(qm("card_any", 2, 2), final), "NO");
+  assert.equal(resolveQuestion(q("ahead_home", 1, "home"), final), "YES"); // 1-0 at 15'
+  assert.equal(resolveQuestion(q("level", 1), final), "NO");
+  assert.equal(resolveQuestion(q("level", 3), final), "YES"); // 1-1 at half-time, 45'+2 counts
+  assert.equal(resolveQuestion(q("ahead_away", 3, "away"), final), "NO");
+  assert.equal(resolveQuestion(q("level", 5), final), "YES"); // still 1-1 at 75'
 });
 
 test("picked questions are close-ended and near a coin flip", () => {

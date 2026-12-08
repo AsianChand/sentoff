@@ -42,6 +42,18 @@ export function fitRates(key, target) {
 // Chance of at least one event in `minutes` at `per90` events per 90 minutes.
 export const atLeastOne = (per90, minutes) => 1 - Math.exp(-(per90 * minutes) / 90);
 
+// Chance of k or more events in `minutes` when per90 are expected over 90 minutes (Poisson).
+export function atLeast(per90, minutes, k) {
+  const m = Math.max(0, (per90 * minutes) / 90);
+  let term = Math.exp(-m);
+  let below = 0;
+  for (let i = 0; i < k; i++) {
+    below += term;
+    term *= m / (i + 1);
+  }
+  return Math.max(0, 1 - below);
+}
+
 // Final result chances from the current score with `minutesLeft` to play.
 export function resultProbs({ lh, la }, score, minutesLeft) {
   const r = Math.max(0, minutesLeft) / 90;

@@ -61,7 +61,18 @@ test("shot and corner questions settle from the commentary window", () => {
   assert.equal(resolveQuestion(q("corner_away", 1, "away"), {}, raw), "NO");
   // No feed: can't settle yet (the engine retries, then voids the round).
   assert.equal(resolveQuestion(q("corner_home", 2, "home"), {}, null), null);
-  assert.ok(needsFeed({ type: "sot_home" }) && !needsFeed({ type: "goal_any" }));
+  assert.ok(needsFeed({ type: "sot_home" }) && needsFeed({ type: "corner_total" }) && !needsFeed({ type: "goal_any" }) && !needsFeed({ type: "level" }));
+  // "k or more" lines, for one side or both.
+  for (const r of ROUNDS) {
+    const sot = playsInWindow(raw, r, KINDS.on_target).length;
+    const cor = playsInWindow(raw, r, KINDS.corner).length;
+    const corH = playsInWindow(raw, r, KINDS.corner, "home").length;
+    for (const min of [2, 3, 4]) {
+      assert.equal(resolveQuestion({ type: "sot_total", round: r.n, min }, {}, raw), sot >= min ? "YES" : "NO");
+      assert.equal(resolveQuestion({ type: "corner_total", round: r.n, min }, {}, raw), cor >= min ? "YES" : "NO");
+      assert.equal(resolveQuestion({ type: "corner_home", side: "home", round: r.n, min }, {}, raw), corH >= min ? "YES" : "NO");
+    }
+  }
 });
 
 test("live stats move the model, and questions stay close calls", () => {
@@ -83,6 +94,12 @@ test("live stats move the model, and questions stay close calls", () => {
     seen.add(q.type);
     assert.ok(Math.abs(q.p - 0.5) < 0.2, `${q.type} at ${q.p} is not a close call`);
     assert.ok(q.basis && q.settles, "every question carries its reasons and how it's settled");
+  }
+  // No one-corner or one-shot questions: every commentary question has a real line.
+  for (let i = 0; i < 40; i++) {
+    const q = pickQuestion(ROUNDS[i % 6], { ...base, live: busy }, null, () => i / 40);
+    if (needsFeed(q)) assert.ok(q.min >= 2 && /\d or more/.test(q.text), q.text);
+    assert.doesNotMatch(q.text, /have a shot on target|win a corner/);
   }
   // Without the feed, only score and card questions are asked.
   for (let i = 0; i < 20; i++) assert.ok(!needsFeed(pickQuestion(r, { ...base, live: { ...quiet, hasFeed: false } }, null, () => i / 20)));

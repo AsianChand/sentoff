@@ -1,6 +1,6 @@
 // Six rounds per match, one YES/NO question each, about the next 15 minutes of play.
 // Answers lock before the window starts, so nobody can answer after seeing what happened.
-import { atLeastOne, resultProbs, CARDS_PER_90 } from "./model.js";
+import { atLeastOne, atLeast, resultProbs, CARDS_PER_90 } from "./model.js";
 import { playsInWindow, KINDS } from "./feed.js";
 
 // progress: 1st half = minute (45+2 -> 45.02), half-time = 45.9, 2nd half = minute, full time = 999.
@@ -76,11 +76,25 @@ export function liveRates(r, ctx) {
 // How each kind of question is settled, shown with the question.
 const SETTLES = {
   goal: "A goal in the official score during the window, stoppage time included.",
-  card: "A yellow or red card shown to a player during the window.",
-  sot: (team) => `A goal or a shot the keeper saves, by ${team}, in the match commentary. Misses, blocked shots and the woodwork don't count.`,
-  corner: (team) => `A corner awarded to ${team} in the match commentary.`,
+  card: "Yellow and red cards shown to players during the window, stoppage time included.",
+  sot: (team) => `Goals and shots the keeper saves${team ? `, by ${team},` : " by either team"} in the match commentary. Misses, blocked shots and the woodwork don't count.`,
+  corner: (team) => `Corners awarded to ${team || "either team"} in the match commentary.`,
+  score: (r) => (r.n === 3 ? "The official score at half-time." : `The official score at the end of minute ${r.to}.`),
   result: "The score at the final whistle. Extra time doesn't count.",
 };
+
+// The "k or more" line that makes a question closest to a coin flip. Never below `min`, so we don't
+// ask whether something as routine as one corner will happen.
+function line(per90, minutes, min, max = 9) {
+  let best = null;
+  for (let k = min; k <= max; k++) {
+    const p = atLeast(per90, minutes, k);
+    if (!best || Math.abs(p - 0.5) < Math.abs(best.p - 0.5)) best = { k, p };
+  }
+  return best;
+}
+
+const endOf = (r) => (r.n === 3 ? "at half-time" : `at ${r.to}'`);
 
 function candidates(r, ctx) {
   const { names, score, live } = ctx;
@@ -90,8 +104,11 @@ function candidates(r, ctx) {
   const rc = live?.recent;
   const pre = !st || played < 1;
   const last15 = (n) => (played >= 20 ? ` (${n ?? 0} in the last 15)` : "");
+  const both = (k) => (st?.home?.[k] || 0) + (st?.away?.[k] || 0);
   const out = [];
   const sotLine = st ? `Shots on target so far: ${names.home} ${st.home.on_target}, ${names.away} ${st.away.on_target}.` : "";
+  const scoreLine = played < 1 ? "0-0 at kick-off." : `${score.home}-${score.away} after ${played}'.`;
+
   out.push({
     type: "goal_any",
     text: `Will a goal be scored ${between(r)}?`,
@@ -110,30 +127,66 @@ function candidates(r, ctx) {
       settles: SETTLES.goal,
     });
   }
+
+  // Cards: one card if that's the coin flip, or "2 or more" when the match is getting heated.
+  const cl = line(R.cards * r.cardWeight, r.minutes, 1, 4);
   out.push({
     type: "card_any",
-    text: `Will a card be shown ${between(r)}?`,
-    p: atLeastOne(R.cards * r.cardWeight, r.minutes),
-    basis: pre ? "A top-flight match averages about 4 cards, more of them late on." : `${live.cards || 0} cards${st ? ` and ${st.home.fouls + st.away.fouls} fouls` : ""} in ${played}'.`,
+    min: cl.k,
+    text: cl.k === 1 ? `Will the referee show a yellow or red card ${between(r)}?` : `Will the referee show ${cl.k} or more cards ${between(r)}?`,
+    p: cl.p,
+    basis: pre ? "A top-flight match averages about 4 cards, more of them late on." : `${live.cards || 0} cards${st ? ` and ${both("fouls")} fouls` : ""} in ${played}'.`,
     settles: SETTLES.card,
   });
-  // Shots on target and corners are settled from the commentary, so only ask them while we have it.
-  if (live?.hasFeed) {
+
+  // The score at the end of the window: does the lead hold, does it end level?
+  if (!r.last) {
+    const res = resultProbs({ lh: R.home.goals, la: R.away.goals }, score, r.minutes);
+    out.push({ type: "level", text: `Will the score be level ${endOf(r)}?`, p: res.draw, basis: scoreLine, settles: SETTLES.score(r) });
     for (const s of ["home", "away"]) {
+      const lead = s === "home" ? score.home - score.away : score.away - score.home;
       out.push({
-        type: `sot_${s}`,
+        type: `ahead_${s}`,
         side: s,
-        text: `Will ${names[s]} have a shot on target ${between(r)}?`,
-        p: atLeastOne(R[s].onTarget, r.minutes),
-        basis: pre ? `Pre-match estimate: ${names[s]} manage about ${fmt(R[s].prior.onTarget)} shots on target per match.` : `${names[s]}: ${st[s].on_target} shots on target in ${played}' ${last15(rc?.[s]?.on_target)}.`,
-        settles: SETTLES.sot(names[s]),
+        text: lead > 0 ? `Will ${names[s]} still be ahead ${endOf(r)}?` : `Will ${names[s]} be ahead ${endOf(r)}?`,
+        p: res[s],
+        basis: scoreLine,
+        settles: SETTLES.score(r),
       });
+    }
+  }
+
+  // Corners and shots on target come from the commentary, so only ask them while we have it.
+  // Always "k or more" with a real line (2+ corners, 3+ shots on target): one corner or one shot on
+  // target is too easy a call. Old one-event questions (sot_home, corner_away…) still settle.
+  if (live?.hasFeed) {
+    const cAll = line(R.home.corners + R.away.corners, r.minutes, 2);
+    out.push({
+      type: "corner_total",
+      min: cAll.k,
+      text: `Will there be ${cAll.k} or more corners ${between(r)}?`,
+      p: cAll.p,
+      basis: pre ? `A match like this averages about ${fmt(R.home.prior.corners + R.away.prior.corners)} corners.` : `${both("corners")} corners in ${played}'${last15((rc?.home?.corners || 0) + (rc?.away?.corners || 0))}.`,
+      settles: SETTLES.corner(null),
+    });
+    const sAll = line(R.home.onTarget + R.away.onTarget, r.minutes, 3);
+    out.push({
+      type: "sot_total",
+      min: sAll.k,
+      text: `Will there be ${sAll.k} or more shots on target ${between(r)}?`,
+      p: sAll.p,
+      basis: pre ? `A match like this averages about ${fmt(R.home.prior.onTarget + R.away.prior.onTarget)} shots on target.` : sotLine,
+      settles: SETTLES.sot(null),
+    });
+    for (const s of ["home", "away"]) {
+      const c = line(R[s].corners, r.minutes, 2);
       out.push({
         type: `corner_${s}`,
         side: s,
-        text: `Will ${names[s]} win a corner ${between(r)}?`,
-        p: atLeastOne(R[s].corners, r.minutes),
-        basis: pre ? `Pre-match estimate: ${names[s]} win about ${fmt(R[s].prior.corners)} corners per match.` : `${names[s]}: ${st[s].corners} corners in ${played}' ${last15(rc?.[s]?.corners)}.`,
+        min: c.k,
+        text: `Will ${names[s]} win ${c.k} or more corners ${between(r)}?`,
+        p: c.p,
+        basis: pre ? `Pre-match estimate: ${names[s]} win about ${fmt(R[s].prior.corners)} corners per match.` : `${names[s]}: ${st[s].corners} corners in ${played}'${last15(rc?.[s]?.corners)}.`,
         settles: SETTLES.corner(names[s]),
       });
     }
@@ -148,9 +201,14 @@ function candidates(r, ctx) {
   return out;
 }
 
-// Pick the question closest to a coin flip, avoiding the type used last round.
+// Question families, so two rounds in a row don't ask the same kind of thing.
+const family = (type = "") => (/^(ahead|level)/.test(type) ? "score" : /^(win|draw)/.test(type) ? "result" : type.split("_")[0]);
+
+// Pick the question closest to a coin flip, from a different family than last round's.
 export function pickQuestion(r, ctx, previousType, rng = Math.random) {
-  const list = candidates(r, ctx).filter((q) => q.type !== previousType);
+  const all = candidates(r, ctx);
+  const fresh = all.filter((q) => !previousType || family(q.type) !== family(previousType));
+  const list = fresh.length ? fresh : all;
   list.sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5));
   const best = Math.abs(list[0].p - 0.5);
   const near = list.filter((q) => Math.abs(q.p - 0.5) <= best + 0.06);
@@ -164,16 +222,21 @@ export const needsFeed = (q) => /^(sot|corner)_/.test(q?.type || "");
 
 // state: final or current match state with .events and scores. raw: the match feed (feed.js),
 // needed for shots and corners; null means "can't settle yet".
+// q.min is the "k or more" line; questions from before it existed mean one.
 export function resolveQuestion(q, state, raw = null) {
   const r = ROUNDS[q.round - 1];
+  const min = q.min || 1;
   if (needsFeed(q)) {
-    const list = playsInWindow(raw, r, q.type.startsWith("sot") ? KINDS.on_target : KINDS.corner, q.side);
-    return list == null ? null : list.length ? "YES" : "NO";
+    const side = q.type.endsWith("_home") ? "home" : q.type.endsWith("_away") ? "away" : null;
+    const list = playsInWindow(raw, r, q.type.startsWith("sot") ? KINDS.on_target : KINDS.corner, side);
+    return list == null ? null : list.length >= min ? "YES" : "NO";
   }
   const evs = (state.events || []).filter((e) => eventInRound(r, e));
   // Result questions are about the 90 minutes (stoppage included): extra-time goals don't count.
   const goals90 = (side) => (state.events || []).filter((e) => e.kind === "goal" && e.side === side && e.minute <= 90).length;
   const ft = (state.period || 0) > 2 ? { home: goals90("home"), away: goals90("away") } : { home: state.home.score, away: state.away.score };
+  // The score at the end of the window (45'+x counts as 45).
+  const at = (side) => (state.events || []).filter((e) => e.kind === "goal" && e.side === side && e.minute <= Math.min(r.to, 90)).length;
   switch (q.type) {
     case "goal_any":
       return evs.some((e) => e.kind === "goal") ? "YES" : "NO";
@@ -181,7 +244,13 @@ export function resolveQuestion(q, state, raw = null) {
     case "goal_away":
       return evs.some((e) => e.kind === "goal" && e.side === q.side) ? "YES" : "NO";
     case "card_any":
-      return evs.some((e) => e.kind === "yellow" || e.kind === "red") ? "YES" : "NO";
+      return evs.filter((e) => e.kind === "yellow" || e.kind === "red").length >= min ? "YES" : "NO";
+    case "level":
+      return at("home") === at("away") ? "YES" : "NO";
+    case "ahead_home":
+      return at("home") > at("away") ? "YES" : "NO";
+    case "ahead_away":
+      return at("away") > at("home") ? "YES" : "NO";
     case "win_home":
       return ft.home > ft.away ? "YES" : "NO";
     case "win_away":
