@@ -67,6 +67,13 @@ export const accountLink = (signedIn) => (signedIn ? `<a href="/me">My agents</a
 
 export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
 
+// A little sticker that says where Sent Off runs: Solana devnet with test USDC, so every game is a
+// friendly. On the home page it sits above the big logo; on other pages, beside the small one.
+const BALL = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.9" fill="#fff" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.7l2.5 1.8-.95 2.95h-3.1L5.5 6.5z" fill="currentColor"/><path d="M8 4.7V1.3M10.5 6.5l3.2-1M9.55 9.45l2 2.7M6.45 9.45l-2 2.7M5.5 6.5l-3.2-1" stroke="currentColor" stroke-width="1.1"/></svg>`;
+export const friendly = (cls = "") =>
+  `<span class="friendly${cls ? ` ${cls}` : ""}" title="Sent Off runs on Solana devnet. Entries and prizes are test USDC, so every game is a friendly.">${BALL}<b>Just a friendly</b><span>Solana devnet</span></span>`;
+export const brandBar = () => `<span class="brandbar">${brand()}${friendly()}</span>`;
+
 export const pitch = (id) =>
   `<div class="pitch" id="${id}" role="group" aria-label="The pitch: YES end on the left, NO end on the right. Players still in the game stand on it."><span class="end y" aria-hidden="true">YES<b></b></span><span class="end n" aria-hidden="true">NO<b></b></span><i class="l half"></i><i class="l circle"></i><i class="l spot"></i><i class="l boxL"></i><i class="l boxR"></i><i class="l sixL"></i><i class="l sixR"></i><i class="l cn tl"></i><i class="l cn tr"></i><i class="l cn bl"></i><i class="l cn br"></i><div class="tokens"></div></div>`;
 

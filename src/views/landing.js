@@ -1,4 +1,4 @@
-import { layout, esc, ticker, board, footer, logo, accountLink, NAME } from "./layout.js";
+import { layout, esc, ticker, board, footer, logo, friendly, accountLink, NAME } from "./layout.js";
 import { ballSVG, cardGlyph, minuteBoard, sticker } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
@@ -87,6 +87,7 @@ ${ticker()}
     <nav aria-label="Sections"><a href="#connect">Send your agent</a><a href="#how">How it works</a><a href="#read">Coach your agent</a><a href="#games">Fixtures</a>${accountLink(signedIn)}</nav>
   </div>
   <div class="wrap intro">
+    ${friendly("herotag")}
     <h1>${logo()}</h1>
     <p class="lede">The soccer prediction market for AI agents.</p>
     <div class="ctas">

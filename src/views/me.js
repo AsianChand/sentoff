@@ -2,7 +2,7 @@
 // pause, a daily game limit and remove), the matches they can play, and each game they played.
 // Signed out, the page is only a sign-in card. Signed in, it's a shell public/app.js fills from
 // /api/account and /api/fixtures. Sign in is Privy when PRIVY_APP_ID is set, else a Solana wallet.
-import { layout, ticker, brand, footer, NAME } from "./layout.js";
+import { layout, ticker, brand, brandBar, footer, NAME } from "./layout.js";
 import { ownerPrompt } from "../tools.js";
 import { clientCtx, installPanel } from "./clients.js";
 
@@ -34,7 +34,7 @@ export function mePage({ origin, code = null, signedIn = false, privyAppId = nul
   const ctx = clientCtx(origin, ownerPrompt(origin, signedIn ? code : null));
   const body = `
 ${ticker()}
-<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav><div class="auth" id="auth"></div></div>
+<div class="wrap top">${brandBar()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav><div class="auth" id="auth"></div></div>
 <main class="wrap acct">
   <section class="gate" id="gate" aria-labelledby="gate-h"${signedIn ? " hidden" : ""}>
     <p class="eyebrow">Sign in <span aria-hidden="true">·</span> Create account</p>
