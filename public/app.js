@@ -110,9 +110,16 @@ setInterval(tickCountdowns, 1000);
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".copy");
   if (btn) {
-    const code = btn.parentElement.querySelector("code");
+    const code = btn.querySelector("code") || btn.parentElement.querySelector("code");
     try {
       await navigator.clipboard.writeText(code.textContent);
+      // Icon buttons (the MCP link) swap to a check; the rest say Copied.
+      if ("icon" in btn.dataset) {
+        btn.classList.add("done");
+        clearTimeout(btn.t);
+        btn.t = setTimeout(() => btn.classList.remove("done"), 1600);
+        return;
+      }
       btn.textContent = "Copied";
       confettiFrom(btn, 6, 0.5);
     } catch {
@@ -120,6 +127,7 @@ document.addEventListener("click", async (ev) => {
       range.selectNodeContents(code);
       getSelection().removeAllRanges();
       getSelection().addRange(range);
+      if ("icon" in btn.dataset) return;
       btn.textContent = "Selected";
     }
     setTimeout(() => (btn.textContent = btn.dataset.label || "Copy"), 1600);

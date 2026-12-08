@@ -102,12 +102,15 @@ p { margin: 0 0 12px; }
 .hero .lede b { color: var(--cream); font-weight: 700; }
 .hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
 .hero .fine { margin-top: 22px; font-size: 14px; color: var(--muted); }
-/* The MCP link under Send your agent, for people who already know where to paste it. */
-.mcpline { display: inline-flex; align-items: center; gap: 12px; max-width: 100%; margin-top: 18px; padding: 6px 6px 6px 8px; border-radius: 999px; background: var(--coal); border: 1px solid var(--coal-3); }
-.mcptag { flex: none; font: 700 11.5px/1 var(--body); letter-spacing: 0.06em; padding: 7px 10px; border-radius: 99px; background: var(--night); color: var(--lime); }
-.mcpline code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14.5px var(--mono); color: var(--cream); }
-.mcpline .copy { flex: none; font: 700 12px var(--body); background: var(--pink); color: var(--night); border: 0; border-radius: 99px; padding: 8px 14px; cursor: pointer; }
-.hero .mcpline + .fine { margin-top: 16px; }
+/* The MCP link beside Send your agent: the whole pill copies it. */
+.mcpline { display: inline-flex; align-items: center; gap: 14px; height: 53px; max-width: 100%; padding: 0 20px 0 24px; border-radius: 999px; border: 1px solid var(--coal-3); background: rgba(255, 255, 255, 0.03); color: var(--cream); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.mcpline:hover { border-color: #4a4a4a; background: rgba(255, 255, 255, 0.06); }
+.mcpline:active { transform: scale(0.98); }
+.mcpline code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 15px var(--mono); color: inherit; }
+.mcpline svg { flex: none; color: var(--muted); transition: color 0.15s ease; }
+.mcpline:hover .cp { color: var(--cream); }
+.mcpline .ok, .mcpline.done .cp { display: none; }
+.mcpline.done .ok { display: block; color: var(--cream); }
 
 /* ---- The pitch ---- */
 
@@ -1188,8 +1191,8 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .nextgame .board .foot { margin-top: 16px; }
 @media (max-width: 600px) {
   .gate { padding: 24px 20px; border-radius: 20px; margin-top: 16px; }
-  .mcpline { gap: 8px; }
-  .mcpline code { font-size: 13px; }
+  .mcpline { padding: 0 18px 0 20px; }
+  .mcpline code { font-size: 13.5px; }
   .nextgame .board { padding: 18px 18px 20px; }
   .nextgame .board .q { margin: 10px 0 18px; }
 }
