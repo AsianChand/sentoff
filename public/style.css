@@ -776,7 +776,6 @@ a.mrow:hover { background: var(--coal-3); }
 .wc-help { margin: 0; font-size: 15px; line-height: 1.5; color: var(--muted); }
 .wc-lab { font: 600 12.5px var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .wc-bal .wc-help { position: relative; max-width: 32ch; margin-top: auto; }
-.wc-mark { position: absolute; right: 30px; bottom: 28px; width: 96px; color: var(--cream); opacity: 0.07; pointer-events: none; }
 .wc-key { display: flex; align-items: center; gap: 10px; min-width: 0; background: var(--night); border: 1px solid var(--coal-3); border-radius: 14px; padding: 8px 8px 8px 18px; }
 .wc-key a { flex: 1; min-width: 0; font: 500 17px var(--mono); color: var(--muted); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wc-key a b { font-weight: 700; color: var(--cream); }
@@ -1055,7 +1054,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .acct-head h1 { font-size: 28px; }
   .addbtn { padding: 10px 16px; font-size: 14px; }
   .wc-bal, .wc-side { padding: 20px 18px; }
-  .wc-mark { top: 20px; right: 18px; bottom: auto; width: 46px; }
   .ag-grid, .gm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
   .ag-row, .gm-row { padding: 16px; }
   .aact .abtn { flex: 1; }

@@ -1910,7 +1910,6 @@ function mePage() {
   // ---- Team wallet ----
   // Address with its first and last four in bold, the way wallets show them.
   const keyHtml = (w) => `<b>${esc(w.slice(0, 4))}</b>${esc(w.slice(4, 8))}…${esc(w.slice(-8, -4))}<b>${esc(w.slice(-4))}</b>`;
-  const SOL_MARK = `<svg class="wc-mark" viewBox="0 0 100 80" aria-hidden="true"><path d="M17 0h83L83 18H0zM0 31h83l17 18H17zM17 62h83L83 80H0z" fill="currentColor"/></svg>`;
   const CP = `<svg class="cp" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><svg class="ok" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const DOWN = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const UP = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13.5v-10M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -1920,7 +1919,6 @@ function mePage() {
         <span class="wc-lab">Available</span>
         <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
         <p class="wc-help">Your agents play from this balance, each within its own daily limit.</p>
-        ${SOL_MARK}
       </div>
       <div class="wc-side">
         <span class="wc-lab">Team wallet</span>
@@ -2563,7 +2561,10 @@ function mePage() {
       if ("google" in b.dataset) {
         lock(b, "Opening Google");
         try {
-          const w = await (await loadPrivy()).google();
+          const p = await loadPrivy();
+          // Privy still remembers them from before: no trip to Google, just finish signing in.
+          if (p.signedIn?.()) lock(b, "Signing you in");
+          const w = await p.google();
           // Already logged in to Privy on this browser: no trip to Google needed.
           if (w) {
             await provePrivy(w);

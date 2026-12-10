@@ -24,6 +24,16 @@ function pick(wallets, user) {
   return wallets.find((w) => w.address === own) || wallets.find((w) => /privy/i.test(w.standardWallet?.name || "")) || wallets[0] || null;
 }
 
+// The same wallet's address, read straight off the logged-in user. It's there as soon as Privy has
+// the user, long before the wallet itself loads (which can take 20 seconds or more, in Brave
+// especially). The server only needs the address, in Privy's identity token, so this is enough.
+function linkedAddress(user) {
+  const list = user?.linkedAccounts || [];
+  const sol = list.filter((a) => a?.type === "wallet" && a.chainType === "solana" && a.address);
+  const own = sol.find((a) => /^privy/.test(a.walletClientType || "") || a.connectorType === "embedded") || sol[0];
+  return own?.address || (user?.wallet?.chainType === "solana" ? user.wallet.address : null);
+}
+
 function Bridge() {
   const { ready: privyReady, authenticated, user, logout } = usePrivy();
   const { wallets } = useWallets();
@@ -49,18 +59,28 @@ function Bridge() {
   });
   now.current = { authenticated, user, wallets, logout, signMessage, createWallet, refreshUser, initOAuth };
 
-  const asWallet = (w) => ({
-    address: w.address,
+  // The wallet object itself, for the signing fallback: wait a little for it to load.
+  const loaded = async (address) => {
+    for (let i = 0; i < 40; i++) {
+      const w = now.current.wallets.find((x) => x.address === address);
+      if (w) return w;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error("Google sign in didn't finish. Try again.");
+  };
+  const asWallet = (address) => ({
+    address,
     // Privy's signed identity token, which lists the wallet. The server checks it with Privy's keys.
     // A session from before identity tokens were on has none yet: refresh the user once to get one.
     idToken: async () => (await getIdentityToken()) || (await now.current.refreshUser().catch(() => null), await getIdentityToken()),
     // Fallback: the wallet signs the sign-in message. Never wait on it for more than 20 seconds.
     sign: (bytes) =>
       Promise.race([
-        now.current.signMessage({ message: bytes, wallet: w, options: { uiOptions: { showWalletUIs: false } } }).then((r) => r.signature),
+        loaded(address).then((w) => now.current.signMessage({ message: bytes, wallet: w, options: { uiOptions: { showWalletUIs: false } } })).then((r) => r.signature),
         new Promise((_, reject) => setTimeout(() => reject(new Error("Google sign in didn't finish. Try again.")), 20_000)),
       ]),
   });
+  const addressOf = (s) => linkedAddress(s.user) || pick(s.wallets, s.user)?.address || null;
 
   // Privy makes the wallet at login. Only if it still hasn't shown up after a while, ask for one.
   const backup = (w) => {
@@ -75,7 +95,7 @@ function Bridge() {
   useEffect(() => {
     const w = waiting.current;
     if (!w || !authenticated) return;
-    const found = pick(wallets, user);
+    const found = addressOf({ user, wallets });
     if (found) {
       waiting.current = null;
       clearTimeout(w.timer);
@@ -97,7 +117,7 @@ function Bridge() {
           clearTimeout(old.timer);
           old.reject(new Error("Sign in started again."));
         }
-        const found = s.authenticated && pick(s.wallets, s.user);
+        const found = s.authenticated && addressOf(s);
         if (found) return resolve(asWallet(found));
         const w = { resolve, reject, timer: setTimeout(() => fail("Google sign in took too long. Try again."), 40_000) };
         waiting.current = w;
@@ -112,6 +132,8 @@ function Bridge() {
       },
       // After Google sends the person back.
       wallet,
+      // Still logged in to Privy from before, so Continue with Google won't leave the page.
+      signedIn: () => !!now.current.authenticated,
       logout: () => now.current.logout(),
     });
   }, [privyReady]);
