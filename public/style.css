@@ -409,14 +409,11 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .ftgrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px 48px; align-items: start; }
 .ftbrand .brand { display: inline-block; font-size: 40px; }
 .ftbrand p { margin: 14px 0 18px; max-width: 46ch; text-wrap: balance; color: var(--muted); font-size: 16px; line-height: 1.45; }
-.ftgh { display: inline-flex; align-items: center; gap: 9px; color: var(--cream); font-size: 14px; font-weight: 700; text-decoration: none; border: 1px solid var(--coal-3); border-radius: 99px; padding: 9px 16px; transition: color 0.15s, border-color 0.15s; }
-.ftgh:hover, .ftgh:focus-visible { color: var(--lime); border-color: var(--lime); }
 .ftlinks { display: flex; flex-wrap: wrap; gap: 10px; }
 .ftpow { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; background: var(--coal); border: 1px solid var(--coal-3); border-radius: 99px; padding: 8px 16px 8px 14px; transition: color 0.15s, border-color 0.15s; }
 .ftpow img { display: block; width: 20px; height: 20px; object-fit: contain; }
 .ftpow b { color: var(--cream); font-weight: 800; letter-spacing: -0.01em; }
-.ftpow:hover, .ftpow:focus-visible { border-color: #daff4a; }
-.ftpow:hover b, .ftpow:focus-visible b { color: #daff4a; }
+.ftpow:hover, .ftpow:focus-visible { border-color: #fffdf9; }
 .ftcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .fth { margin: 0 0 10px; font: 700 12px var(--body); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
 .ftcols a { display: block; width: fit-content; padding: 6px 0; color: var(--cream); font-size: 15.5px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
