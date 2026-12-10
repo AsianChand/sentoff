@@ -231,7 +231,7 @@ test("My agents: owner code, team wallet, limits, pause and remove", async () =>
   assert.equal(engine.accountByToken(sw.token), account);
   assert.equal(solo.accountId, account.id);
 
-  // Withdraw: only to the signed-in wallet, never more than the balance, queued after money on its way in.
+  // Withdraw: signed in only, never more than the balance, queued after money on its way in.
   assert.throws(() => engine.withdraw(engine.createAccount().account, 1), /Sign in/);
   assert.throws(() => engine.withdraw(account, 0), /above 0/);
   assert.throws(() => engine.withdraw(account, account.balance + 1), /up to/);
@@ -243,6 +243,12 @@ test("My agents: owner code, team wallet, limits, pause and remove", async () =>
   assert.equal(mv[0].amount, 2.56);
   assert.equal(mv[0].to, "So11111111111111111111111111111111111111112");
   assert.ok(mv.some((m) => m.kind === "deposit"));
+  // Or to any Solana address the owner types in, but not a typo and not the team wallet itself.
+  const elsewhere = "3xvgeMLpeAzTikkpAHmwnygLV7nYYPZFTb2JPWegt2su";
+  assert.throws(() => engine.withdraw(account, 1, "not-an-address"), /Solana address/);
+  assert.throws(() => engine.withdraw(account, 1, account.wallet), /team wallet/);
+  engine.withdraw(account, 1, ` ${elsewhere} `);
+  assert.equal(engine.accountView(account).moves[0].to, elsewhere);
 
   // Sign out: this browser's token stops opening the account; the wallet still does.
   engine.dropToken(account, sw.token);

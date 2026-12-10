@@ -398,10 +398,10 @@ app.post("/api/account/top-up", sameSite, limit("acct-set", 120, 600_000), expre
     fail(res, err);
   }
 });
-// Withdraw test USDC from the team wallet to the wallet the owner signed in with.
+// Withdraw test USDC from the team wallet to any Solana address (the sign-in wallet if none is given).
 app.post("/api/account/withdraw", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
   try {
-    engine.withdraw(req.account, req.body?.amount);
+    engine.withdraw(req.account, req.body?.amount, req.body?.to);
     acctJson(req, res, req.account);
   } catch (err) {
     fail(res, err);

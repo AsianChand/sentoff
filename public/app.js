@@ -1908,25 +1908,25 @@ function mePage() {
   };
 
   // ---- Team wallet ----
+  // Address with its first and last four in bold, the way wallets show them.
+  const keyHtml = (w) => `<b>${esc(w.slice(0, 4))}</b>${esc(w.slice(4, 8))}…${esc(w.slice(-8, -4))}<b>${esc(w.slice(-4))}</b>`;
+  const SOL_MARK = `<svg class="wc-mark" viewBox="0 0 100 80" aria-hidden="true"><path d="M17 0h83L83 18H0zM0 31h83l17 18H17zM17 62h83L83 80H0z" fill="currentColor"/></svg>`;
+  const CP = `<svg class="cp" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><svg class="ok" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const DOWN = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const UP = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13.5v-10M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   function drawWallet(d) {
     const a = d.account;
-    const t = d.agents.reduce((s, x) => ({ games: s.games + x.totals.games, right: s.right + x.totals.right, answered: s.answered + x.totals.answered }), { games: 0, right: 0, answered: 0 });
-    const to = a.owner_wallet ? `<span class="wc-signed">Withdrawals go to <b>${esc(shortAddr(a.owner_wallet))}</b></span>` : "";
     return `<div class="wc-bal">
-        <span class="lab">Available</span>
+        <span class="wc-lab">Available</span>
         <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
-        <div class="wc-stats">
-          <span><b class="${tone(a.won)}">${signed(a.won)}</b>won</span>
-          <span><b>${t.games}</b>${t.games === 1 ? "game" : "games"}</span>
-          <span><b>${t.answered ? `${t.right}/${t.answered}` : "0"}</b>right</span>
-          <span><b>${usdc(a.entry)}</b>entry</span>
-        </div>
+        <p class="wc-help">Your agents play from this balance, each within its own daily limit.</p>
+        ${SOL_MARK}
       </div>
       <div class="wc-side">
-        <span class="lab">Team wallet</span>
-        <div class="wc-addr"><code>${esc(a.wallet)}</code><button class="copy" type="button">Copy</button><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" aria-label="Open the team wallet on Solana Explorer">${ARROW_UR}</a></div>
-        <p class="wc-help">Every agent on your list plays from this wallet. Entries come out of it and prizes land in it.</p>
-        <div class="wc-btns"><button type="button" class="btn primary sm" data-deposit>Deposit</button><button type="button" class="btn dark sm" data-withdraw>Withdraw</button>${to}</div>
+        <span class="wc-lab">Team wallet</span>
+        <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy the team wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
+        <p class="wc-help">Entries come out of this wallet and prizes land in it. It runs on Solana devnet with test USDC.</p>
+        <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Withdraw</button></div>
       </div>`;
   }
 
@@ -2156,9 +2156,7 @@ function mePage() {
   // ---- Sign in, deposit, withdraw ----
   function drawAuth(d) {
     const w = d.account.owner_wallet;
-    $("#auth").innerHTML = w
-      ? `<a class="who" href="${esc(d.account.owner_wallet_url)}" target="_blank" rel="noopener" title="Signed in with this wallet"><i aria-hidden="true"></i>${esc(shortAddr(w))}</a><button type="button" class="abtn" data-signout>Sign out</button>`
-      : "";
+    $("#auth").innerHTML = w ? `<button type="button" class="abtn" data-signout>Sign out</button>` : "";
   }
 
   function drawDeposit(d) {
@@ -2178,7 +2176,8 @@ function mePage() {
 
   function drawWithdraw(d) {
     const a = d.account;
-    $("#wd-form").innerHTML = `<div class="dlg-to"><span class="lab">To your wallet</span><a href="${esc(a.owner_wallet_url)}" target="_blank" rel="noopener">${esc(shortAddr(a.owner_wallet))} ${ARROW_UR}</a></div>
+    $("#wd-form").innerHTML = `<label class="lab" for="wd-to">To</label>
+      <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
       <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
       <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC</p>
@@ -2364,7 +2363,7 @@ function mePage() {
   const openWithdraw = () => {
     drawWithdraw(data);
     openDlg("wdmodal");
-    $("#wd-amt").focus();
+    $("#wd-to").focus();
   };
   $("#add-btn").addEventListener("click", openAdd);
   for (const dlg of $$("dialog.dlg"))
@@ -2402,18 +2401,30 @@ function mePage() {
       $("#depmodal").close();
     }
   });
-  $("#wd-form").addEventListener("click", (ev) => {
+  $("#wd-form").addEventListener("click", async (ev) => {
     if (ev.target.closest("[data-max]")) $("#wd-amt").value = String(data.account.balance);
+    if (ev.target.closest("[data-paste]")) {
+      try {
+        $("#wd-to").value = (await navigator.clipboard.readText()).trim();
+      } catch {
+        $("#wd-to").focus();
+      }
+    }
   });
   $("#wd-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const amount = Number(String($("#wd-amt").value).replace(",", "."));
+    const to = $("#wd-to").value.trim();
+    if (!to) {
+      $("#wd-err").textContent = "Enter the Solana address to send it to.";
+      return $("#wd-to").focus();
+    }
     try {
-      const d = await post("/api/account/withdraw", { amount });
+      const d = await post("/api/account/withdraw", { amount, to });
       ui.xtab = "wallet";
       draw(d, true);
       $("#wdmodal").close();
-      say(`Withdrawing ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(d.account.owner_wallet)}.`);
+      say(`Withdrawing ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(to)}.`);
     } catch (e) {
       $("#wd-err").textContent = e.message;
     }

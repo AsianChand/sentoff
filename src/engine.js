@@ -231,10 +231,14 @@ export function topUp(acct) {
   return acct;
 }
 
-// Withdraw: test USDC from the team wallet to the wallet its owner signed in with. It waits for any
-// deposit or prize still on its way to the team wallet, so the transfer never outruns the balance.
-export function withdraw(acct, amount) {
-  if (!acct.ownerWallet) throw new GameError("Sign in with your wallet first. Withdrawals go to that wallet.");
+// Withdraw: test USDC from the team wallet to any Solana address the signed-in owner gives (their own
+// sign-in wallet when they leave it blank). It waits for any deposit or prize still on its way to the
+// team wallet, so the transfer never outruns the balance.
+export function withdraw(acct, amount, to) {
+  if (!acct.ownerWallet) throw new GameError("Sign in first to withdraw.");
+  const dest = String(to ?? "").trim() || acct.ownerWallet;
+  if (!chain.isValidAddress(dest)) throw new GameError("That isn't a Solana address. Check it and try again.");
+  if (dest === acct.wallet) throw new GameError("That's your team wallet. Send it to another address.");
   const n = Math.floor(Number(amount) * 100) / 100;
   if (!(n > 0)) throw new GameError("Enter an amount above 0.");
   if (n > acct.balance) throw new GameError(`You can withdraw up to ${acct.balance} test USDC.`);
@@ -242,7 +246,7 @@ export function withdraw(acct, amount) {
     .opsFor((o) => o.status === "pending" && ((o.kind === "fund" && o.ref.accountId === acct.id) || ((o.kind === "payout" || o.kind === "pot_claim") && (o.ref.payouts || []).some((x) => x.to === acct.wallet))))
     .map((o) => o.id);
   acct.balance = Number((acct.balance - n).toFixed(6));
-  chain.enqueue("withdraw", { accountId: acct.id, to: acct.ownerWallet, amount: n }, incoming);
+  chain.enqueue("withdraw", { accountId: acct.id, to: dest, amount: n }, incoming);
   store.save();
   return acct;
 }

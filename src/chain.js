@@ -247,7 +247,7 @@ async function execute(op) {
       return sendAndConfirmTransaction(conn, tx, [server, from]);
     }
     case "withdraw": {
-      // Team wallet -> the wallet its owner signed in with.
+      // Team wallet -> the address its owner gave.
       const from = fromSecret(account.secret);
       const tx = new Transaction().add(
         createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(op.ref.to), new PublicKey(op.ref.to), mint),
