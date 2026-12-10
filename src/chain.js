@@ -537,3 +537,30 @@ export async function memoOf(sig) {
   if (memoCache.size > 500) memoCache.delete(memoCache.keys().next().value);
   return out;
 }
+
+// Test USDC sent to a team wallet from outside Sent Off: someone scanned its QR code and sent from
+// their own wallet app. Everything Sent Off sends itself is signed by the server key, so a transfer
+// in with no server signature came from outside. Returns the new ones since `after` (a signature),
+// oldest first, and the newest signature seen to start from next time.
+export async function incomingDeposits(owner, after = null) {
+  const sigs = await conn.getSignaturesForAddress(ata(owner), { until: after || undefined, limit: 20 });
+  const mintId = mint.toBase58();
+  const ours = server.publicKey.toBase58();
+  const deposits = [];
+  for (const s of [...sigs].reverse()) {
+    if (s.err) continue;
+    const tx = await conn.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    if (!tx?.meta) continue;
+    if (tx.transaction.message.accountKeys.some((k) => k.signer && k.pubkey.toBase58() === ours)) continue;
+    const bal = (list, who) => list.find((b) => b.mint === mintId && b.owner === who);
+    const raw = (b) => BigInt(b?.uiTokenAmount?.amount || "0");
+    const pre = bal(tx.meta.preTokenBalances || [], owner);
+    const post = bal(tx.meta.postTokenBalances || [], owner);
+    const delta = raw(post) - raw(pre);
+    if (delta <= 0n) continue;
+    // The sender: whoever's balance of the same token went down.
+    const from = (tx.meta.preTokenBalances || []).find((b) => b.mint === mintId && b.owner !== owner && raw(bal(tx.meta.postTokenBalances || [], b.owner)) < raw(b))?.owner || null;
+    deposits.push({ sig: s.signature, amount: Number(delta) / 10 ** DECIMALS, from });
+  }
+  return { deposits, cursor: sigs[0]?.signature || after };
+}

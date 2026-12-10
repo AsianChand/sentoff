@@ -2082,7 +2082,7 @@ function mePage() {
       return `<li class="mv-row mv-grid">
         <span class="ac-time">${esc(timeStr(new Date(m.at)))}</span>
         <span class="mv-k"><span class="mv-ic ${dep ? "in" : "out"}" aria-hidden="true">${dep ? "↓" : "↑"}</span><b>${dep ? "Deposit" : "Withdrawal"}</b></span>
-        <span class="mv-d">${dep ? "Test USDC into the team wallet" : `To ${esc(shortAddr(m.to))}`}</span>
+        <span class="mv-d">${dep ? (m.from ? (m.from === "wallet" ? "From a wallet" : `From ${esc(shortAddr(m.from))}`) : "Free test USDC into the team wallet") : `To ${esc(shortAddr(m.to))}`}</span>
         <span><span class="rp ${cls}">${word}</span></span>
         <span class="ac-n ${dep ? "up" : "down"}">${dep ? "+" : "−"}${usdc(m.amount)}</span>
         <span class="mv-l">${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" aria-label="Open the transaction on Solscan">${ARROW_UR}</a>` : ""}</span>
@@ -2157,19 +2157,24 @@ function mePage() {
     $("#auth").innerHTML = w ? `<button type="button" class="abtn" data-signout>Sign out</button>` : "";
   }
 
+  // Deposit: a QR code and the address, for sending test USDC from a wallet app, plus the free top-up.
+  const COPY_SM = `<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
   function drawDeposit(d) {
     const a = d.account;
+    const w = a.wallet;
     const can = a.can_top_up && a.top_ups_left > 0;
     const why = can
-      ? `${a.top_ups_left} of 3 deposits left today.`
+      ? `${a.top_ups_left} of 3 left today.`
       : !a.top_ups_left
-        ? "That's 3 deposits today. More tomorrow."
-        : `Deposits open when the team wallet drops under ${usdc(a.top_up_below)} test USDC. It holds ${usdc(a.balance)} now.`;
-    $("#dep-body").innerHTML = `<div class="dlg-amt"><span class="lab">Adds</span><div><b>${usdc(a.top_up_amount)}</b><span>test USDC</span></div></div>
-      <p class="dlg-note">${why}</p>
-      <button type="button" class="btn primary wide" data-topup${can ? "" : " disabled"}>Deposit ${usdc(a.top_up_amount)} test USDC</button>
-      <span class="lab">Into your team wallet</span>
-      <div class="wc-addr"><code>${esc(a.wallet)}</code><button class="copy" type="button">Copy</button><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" aria-label="Open the team wallet on Solana Explorer">${ARROW_UR}</a></div>`;
+        ? "That's 3 today. More tomorrow."
+        : `Opens when your balance drops under ${usdc(a.top_up_below)}.`;
+    $("#dep-body").innerHTML = `<div class="dep-qr"><img src="/qr/${encodeURIComponent(w)}.svg" alt="QR code of the team wallet address" width="220" height="220"></div>
+      <p class="dep-scan">Scan with Phantom or another Solana wallet.</p>
+      <span class="wc-lab">Wallet address</span>
+      <div class="wc-key dep-key"><span class="dep-addr"><b>${esc(w.slice(0, 4))}</b>${esc(w.slice(4, -4))}<b>${esc(w.slice(-4))}</b></span><button class="copy wc-copy" type="button" data-icon aria-label="Copy the wallet address"><code hidden>${esc(w)}</code>${CP}</button></div>
+      <button type="button" class="wbtn dep wide copy" data-icon><code hidden>${esc(w)}</code><span class="cp-l">${COPY_SM}Copy address</span><span class="ok-l">Copied</span></button>
+      <div class="dep-notes"><p>Only send Sent Off test USDC on Solana devnet.</p><p>Your balance updates after the transfer confirms.</p></div>
+      <div class="dep-free"><div><b>No test USDC yet?</b><span>Get ${usdc(a.top_up_amount)} free. ${why}</span></div><button type="button" class="wbtn" data-topup${can ? "" : " disabled"}>Get ${usdc(a.top_up_amount)}</button></div>`;
   }
 
   function drawWithdraw(d) {
@@ -2233,7 +2238,8 @@ function mePage() {
     tickCountdowns();
     clearTimeout(timer);
     const busy = d.agents.some((a) => a.games.some((g) => g.status === "live" || g.status === "open")) || fx?.games.some((g) => g.status === "live");
-    timer = setTimeout(refresh, busy ? 15_000 : 60_000);
+    // With Deposit open, look for the transfer coming in more often.
+    timer = setTimeout(refresh, $("#depmodal").open ? 10_000 : busy ? 15_000 : 60_000);
   }
 
   async function loadFixtures() {
@@ -2464,7 +2470,12 @@ function mePage() {
     if (!b || b.classList.contains("copy")) return;
     const id = b.closest(".ag-row")?.dataset.id;
     if ("add" in b.dataset) return openAdd();
-    if ("deposit" in b.dataset) return openDlg("depmodal");
+    if ("deposit" in b.dataset) {
+      openDlg("depmodal");
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 10_000);
+      return;
+    }
     if ("withdraw" in b.dataset) return openWithdraw();
     if ("mtab" in b.dataset) {
       ui.mtab = b.dataset.mtab;

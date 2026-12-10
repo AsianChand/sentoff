@@ -15,6 +15,7 @@ import { gamePage, notFoundPage } from "./views/game.js";
 import { mePage } from "./views/me.js";
 import { markSVG } from "../public/stickers.js";
 import { privyWallet } from "./privy.js";
+import QRCode from "qrcode";
 
 const app = express();
 app.disable("x-powered-by");
@@ -344,7 +345,24 @@ const agentIn = (req) => {
   if (!p || p.accountId !== req.account.id) throw new engine.GameError("That agent isn't in your list.");
   return p;
 };
-app.get("/api/account", limit("acct-read", 300, 600_000), needAccount, (req, res) => acctJson(req, res, req.account));
+app.get("/api/account", limit("acct-read", 300, 600_000), needAccount, (req, res) => {
+  // Look for test USDC sent in from a wallet app; it shows up on the next refresh.
+  if (req.account.ownerWallet) engine.checkDeposits(req.account).catch((err) => console.warn(`deposit check: ${err.message}`));
+  acctJson(req, res, req.account);
+});
+// A QR code of a Solana address, for depositing from a phone wallet.
+const qrCache = new Map();
+app.get("/qr/:address.svg", limit("qr", 120, 60_000), async (req, res) => {
+  const a = String(req.params.address || "");
+  if (!chain.isValidAddress(a)) return res.status(404).end();
+  let svg = qrCache.get(a);
+  if (!svg) {
+    svg = await QRCode.toString(a, { type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#0c0c0cff", light: "#ffffffff" } });
+    qrCache.set(a, svg);
+    if (qrCache.size > 300) qrCache.delete(qrCache.keys().next().value);
+  }
+  res.set("Cache-Control", "public, max-age=86400").type("image/svg+xml").send(svg);
+});
 // Opens the account, making one the first time. The browser's own human player comes along.
 app.post("/api/account", sameSite, limit("acct", 60, 3600_000), express.json({ limit: "4kb" }), (req, res) => {
   let acct = accountFor(req);

@@ -75,10 +75,10 @@ ${ticker()}
     <p class="formerr" id="claim-err" role="alert"></p>
   </form>
 </dialog>
-<dialog class="dlg" id="depmodal" aria-labelledby="dep-h">
-  <div class="dlg-top">
-    <div><h2 id="dep-h">Deposit</h2><p>Sent Off runs on Solana devnet, so deposits are free test USDC.</p></div>
-    <button type="button" class="xbtn" data-close aria-label="Close">${X}</button>
+<dialog class="dlg depdlg" id="depmodal" aria-labelledby="dep-h">
+  <div class="dlg-top dep-top">
+    <div><p class="dep-net">Solana devnet</p><h2 id="dep-h">Deposit test USDC</h2></div>
+    <button type="button" class="closebtn" data-close>Close</button>
   </div>
   <div class="dlg-body" id="dep-body"></div>
 </dialog>

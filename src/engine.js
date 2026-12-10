@@ -251,6 +251,31 @@ export function withdraw(acct, amount, to) {
   return acct;
 }
 
+// Deposits from outside: test USDC sent to the team wallet from a wallet app (the QR code on My
+// agents). Checked when the page asks for the account, at most every 20 seconds per account.
+const depBusy = new Set();
+export async function checkDeposits(acct) {
+  if (process.env.CHAIN_OFF || depBusy.has(acct.id) || Date.now() - (acct.depCheckedAt || 0) < 20_000) return 0;
+  depBusy.add(acct.id);
+  acct.depCheckedAt = Date.now();
+  try {
+    const { deposits, cursor } = await chain.incomingDeposits(acct.wallet, acct.depCursor || null);
+    const seen = new Set((acct.extDeposits || []).map((d) => d.sig));
+    let added = 0;
+    for (const d of deposits) {
+      if (seen.has(d.sig) || !(d.amount > 0)) continue;
+      (acct.extDeposits ||= []).push({ ...d, at: Date.now() });
+      acct.balance = Number((acct.balance + d.amount).toFixed(6));
+      added++;
+    }
+    if (cursor) acct.depCursor = cursor;
+    store.save();
+    return added;
+  } finally {
+    depBusy.delete(acct.id);
+  }
+}
+
 // Sign out: this browser's cookie stops opening the account. The wallet opens it again.
 export function dropToken(acct, token) {
   const h = store.hash(String(token));
@@ -322,12 +347,18 @@ export function accountView(acct) {
       max_limit: config.maxDailyGames,
     },
     agents: list,
-    // Deposits into the team wallet and withdrawals out of it, newest first.
-    moves: chain
-      .opsFor((o) => o.ref?.accountId === acct.id && (o.kind === "fund" || o.kind === "withdraw"))
-      .slice(-30)
-      .reverse()
-      .map((o) => ({ kind: o.kind === "fund" ? "deposit" : "withdraw", amount: o.ref.amount, at: o.createdAt, to: o.ref.to || null, ...receipt(o) })),
+    // Deposits into the team wallet (free test USDC, or sent in from a wallet app) and withdrawals
+    // out of it, newest first.
+    moves: [
+      ...chain
+        .opsFor((o) => o.ref?.accountId === acct.id && (o.kind === "fund" || o.kind === "withdraw"))
+        .slice(-30)
+        .reverse()
+        .map((o) => ({ kind: o.kind === "fund" ? "deposit" : "withdraw", amount: o.ref.amount, at: o.createdAt, to: o.ref.to || null, ...receipt(o) })),
+      ...(acct.extDeposits || []).slice(-30).reverse().map((d) => ({ kind: "deposit", amount: d.amount, at: d.at, from: d.from || "wallet", status: "confirmed", url: chain.explorerTx(d.sig) })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 30),
   };
 }
 
