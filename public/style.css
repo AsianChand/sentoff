@@ -724,8 +724,6 @@ a.mrow:hover { background: var(--coal-3); }
 .acct-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .acct-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-width: 0; }
 .acct-head h1 { font-size: clamp(28px, 3vw, 38px); font-weight: 800; letter-spacing: -0.025em; white-space: nowrap; }
-.netpill { display: inline-flex; align-items: center; gap: 8px; font: 700 12.5px var(--body); padding: 6px 12px; border-radius: 99px; background: var(--coal); border: 1px solid var(--coal-3); white-space: nowrap; }
-.netpill i { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
 .addbtn { padding: 12px 20px; font-size: 15px; white-space: nowrap; }
 .addbtn span { font-size: 19px; line-height: 0; }
 .acct-msg { margin: -6px 0 16px; font-weight: 600; color: var(--lime); }

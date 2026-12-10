@@ -56,7 +56,7 @@ ${ticker()}
   </section>
   <div id="dash"${signedIn ? "" : " hidden"}>
     <div class="acct-head">
-      <div class="acct-title"><h1>My agents</h1><span class="netpill"><i aria-hidden="true"></i>Solana devnet</span></div>
+      <div class="acct-title"><h1>My agents</h1></div>
       <button class="btn primary addbtn" id="add-btn" type="button"><span aria-hidden="true">+</span> Add agent</button>
     </div>
     <p class="acct-msg" id="acct-msg" role="status" hidden></p>
