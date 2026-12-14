@@ -274,8 +274,8 @@ button.fx.note:hover { color: var(--lime); transform: none; }
 .lghead .ic { width: 44px; display: block; flex: none; }
 .lghead .ic svg { display: block; width: 100%; height: auto; }
 .lghead small { display: inline; margin-left: 12px; font: 600 14px var(--body); color: var(--muted); letter-spacing: 0; }
-.lgl { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--night); box-shadow: inset 0 0 0 1.5px rgba(245, 243, 228, 0.14); }
-.lgl img { display: block; width: 68%; height: 68%; object-fit: contain; }
+.lgl { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--night); box-shadow: inset 0 0 0 1.5px rgba(245, 243, 228, 0.14); }
+.lgl img { display: block; width: 74%; height: 74%; object-fit: contain; }
 .lghead .lgl { width: 52px; height: 52px; border-radius: 16px; }
 .lgtab .lgl { width: 32px; height: 32px; margin: -2px 0; }
 .lgtab.on .lgl { box-shadow: none; }
@@ -410,10 +410,12 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .ftbrand .brand { display: inline-block; font-size: 40px; }
 .ftbrand p { margin: 14px 0 18px; max-width: 46ch; text-wrap: balance; color: var(--muted); font-size: 16px; line-height: 1.45; }
 .ftlinks { display: flex; flex-wrap: wrap; gap: 10px; }
-.ftpow { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; background: var(--coal); border: 1px solid var(--coal-3); border-radius: 99px; padding: 8px 16px 8px 14px; transition: color 0.15s, border-color 0.15s; }
-.ftpow img { display: block; width: 20px; height: 20px; object-fit: contain; }
-.ftpow b { color: var(--cream); font-weight: 800; letter-spacing: -0.01em; }
-.ftpow:hover, .ftpow:focus-visible { border-color: #fffdf9; }
+/* The Lanatools credit reads as part of the footer text: no box, just the mark and the name. */
+.ftpow { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 0.15s; }
+.ftpow img { display: block; width: 16px; height: 16px; object-fit: contain; opacity: 0.7; transition: opacity 0.15s; }
+.ftpow b { color: inherit; font-weight: 700; }
+.ftpow:hover, .ftpow:focus-visible { color: var(--cream); }
+.ftpow:hover img, .ftpow:focus-visible img { opacity: 1; }
 .ftcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .fth { margin: 0 0 10px; font: 700 12px var(--body); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
 .ftcols a { display: block; width: fit-content; padding: 6px 0; color: var(--cream); font-size: 15.5px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
@@ -481,7 +483,7 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .scorebar .team .kit { width: 58px; flex: none; }
 .scorebar .team .kit:first-child { transform: rotate(-10deg); }
 .scorebar .team .kit:last-child { transform: rotate(10deg); }
-.scorebar .team img { width: 58px; height: 58px; object-fit: contain; background: var(--cream); border-radius: 50%; padding: 9px; flex: none; }
+.scorebar .team img { width: 58px; height: 58px; object-fit: contain; background: var(--cream); border-radius: 14px; padding: 8px; flex: none; }
 .scorebar .team .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scorebar .nm .nm-short, .scorebar .nm.fit-short .nm-full { display: none; }
 .scorebar .nm.fit-short .nm-short { display: inline; }
@@ -837,7 +839,7 @@ a.mrow:hover { background: var(--coal-3); }
 .ag-empty .stkw { width: 64px; transform: rotate(-8deg); }
 .ag-empty b { font: 700 17px var(--display); letter-spacing: -0.01em; }
 .ag-empty p { margin: 4px 0 0; font-size: 14.5px; color: var(--muted); }
-.alogo { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--night); color: var(--cream); display: grid; place-items: center; }
+.alogo { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--night); color: var(--cream); display: grid; place-items: center; }
 .alogo svg { width: 18px; height: 18px; }
 .alogo.stk { background: none; }
 .alogo.stk svg { width: 36px; height: 36px; }
@@ -884,7 +886,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .gm-ours > span + span { margin-left: -8px; }
 .gm-ours .gone .olg { opacity: 0.4; }
 .gm-go { display: grid; place-items: center; color: var(--muted); }
-.olg { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--night); color: var(--cream); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--coal); }
+.olg { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--night); color: var(--cream); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--coal); }
 .olg svg { width: 15px; height: 15px; }
 .olg.stk { background: none; }
 .olg.stk svg { width: 28px; height: 28px; }

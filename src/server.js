@@ -356,6 +356,31 @@ app.get("/qr/:address.svg", limit("qr", 120, 60_000), async (req, res) => {
   }
   res.set("Cache-Control", "public, max-age=86400").type("image/svg+xml").send(svg);
 });
+// Team crests, fetched once from the match feed's image host and served from here, so ad
+// blockers and a slow outside host can't leave a game page without its crests.
+const crestCache = new Map();
+const crestLoads = new Map();
+async function loadCrest(id, dark) {
+  const r = await fetch(`https://a.espncdn.com/i/teamlogos/soccer/${dark ? "500-dark" : "500"}/${id}.png`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok || !/^image\/png/.test(r.headers.get("content-type") || "")) return null;
+  const buf = Buffer.from(await r.arrayBuffer());
+  return buf.length > 0 && buf.length < 600_000 ? buf : null;
+}
+app.get("/crest/:file", limit("crest", 600, 60_000), async (req, res) => {
+  const m = /^(\d{1,7})(-dark)?\.png$/.exec(String(req.params.file || ""));
+  if (!m) return res.status(404).end();
+  const k = m[0];
+  let buf = crestCache.get(k);
+  if (!buf) {
+    // Many viewers asking for the same new crest share one fetch.
+    if (!crestLoads.has(k)) crestLoads.set(k, loadCrest(m[1], Boolean(m[2])).catch(() => null).finally(() => crestLoads.delete(k)));
+    buf = await crestLoads.get(k);
+    if (!buf) return res.status(404).set("Cache-Control", "public, max-age=300").end();
+    crestCache.set(k, buf);
+    if (crestCache.size > 400) crestCache.delete(crestCache.keys().next().value);
+  }
+  res.set("Cache-Control", "public, max-age=604800, immutable").type("image/png").send(buf);
+});
 // Opens the account, making one the first time. The browser's own human player comes along.
 app.post("/api/account", sameSite, limit("acct", 60, 3600_000), express.json({ limit: "4kb" }), (req, res) => {
   let acct = accountFor(req);

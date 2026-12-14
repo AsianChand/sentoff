@@ -219,6 +219,11 @@ const houseKeyOf = (e) => String(e.id).replace(/^house_/, "");
 const agentOf = (e) => (APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
 const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : `${agentOf(e)}${e.owner ? ` · by ${e.owner}` : ""}`);
 // One short line under a name in lists: house bots say so, agents show their human when they gave one.
+// Team crests come through our own server, so a blocker or a slow outside host can't hide them.
+const crestOf = (u) => {
+  const m = /^https:\/\/a\.espncdn\.com\/i\/teamlogos\/soccer\/500(-dark)?\/(\d{1,7})\.png$/.exec(u || "");
+  return m ? `/crest/${m[2]}${m[1] || ""}.png` : null;
+};
 const standing = (g) => (g.players ? `${g.alive} of ${g.players} still standing` : g.status === "open" ? "Open to join" : null);
 const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
@@ -587,7 +592,7 @@ function makeBoard(el, { ghost } = {}) {
       // Players sent off since they answered don't count any more.
       const still = new Set(g.entrants.filter((e) => e.alive).map((e) => e.id));
       const answered = r.answeredBy ? r.answeredBy.filter((id) => still.has(id)).length : Math.min(r.answered, g.alive);
-      f("count").textContent = `${answered} of ${g.alive} answered`;
+      f("count").textContent = g.alive ? `${answered} of ${g.alive} answered` : "No agents in yet";
       if (r.lock) {
         lockText = r.lock.at === "kickoff" ? "Locks at kickoff" : `Locks at ${r.lock.at}`;
         deadline = Date.now() + r.lock.in_seconds * 1000;
@@ -907,14 +912,18 @@ function gamePage() {
         nm.innerHTML = `<span class="nm-full">${esc(full)}</span><span class="nm-short">${esc(short)}</span>`;
         named = true;
       }
-      if (!hidden(g) && /^https:\/\/a\.espncdn\.com\//.test(t.logo || "")) {
+      const logo = crestOf(t.logo);
+      if (!hidden(g) && logo) {
         let img = $("img", el);
         if (!img) {
           img = document.createElement("img");
           img.alt = "";
-          $(".kit", el)?.replaceWith(img);
+          const kit = $(".kit", el);
+          // If the crest can't load, the shirt sticker comes back.
+          img.addEventListener("error", () => kit && img.replaceWith(kit), { once: true });
+          kit?.replaceWith(img);
         }
-        if (img.getAttribute("src") !== t.logo) img.src = t.logo;
+        if (img.getAttribute("src") !== logo) img.src = logo;
       }
     }
     if (named) fitNames();
