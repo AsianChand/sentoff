@@ -64,6 +64,13 @@ test("old house bots leave open games, fake past games disappear, real records s
   assert.ok(!store.data().feed.some((e) => e.gameId === mixed.id));
   assert.ok(!Object.values(store.data().players).some((p) => p.kind === "house"));
   assert.equal(engine.stats().gamesPlayed, 0);
+  // A player whose only games were pruned long ago has a clean record too.
+  const ghost = engine.register({ name: "Ghost", model: "claude" }).player;
+  Object.assign(ghost.stats, { games: 1, played: 1, roundsSurvived: 2 });
+  dropOldGames();
+  assert.deepEqual([ghost.stats.games, ghost.stats.played, ghost.stats.roundsSurvived], [0, 0, 0]);
+  assert.equal(real.stats.games, 1);
+  assert.ok(!engine.leaderboard().top.some((x) => x.id === ghost.id));
 
   // New games start empty.
   const fresh = mk("live_fresh");

@@ -768,13 +768,21 @@ function dropOldGames() {
     gone.add(g.id);
     delete db().games[g.id];
   }
-  if (!gone.size) return;
+  // Anyone with no games left starts from a clean record (older practice games were pruned long ago).
+  const played = new Set(Object.values(db().games).flatMap((g) => Object.keys(g.entrants)));
+  let cleared = 0;
+  for (const p of Object.values(db().players)) {
+    if (p.kind === "house" || played.has(p.id) || !(p.stats.games || p.stats.played || p.stats.roundsSurvived || p.stats.wins)) continue;
+    Object.assign(p.stats, { games: 0, played: 0, wins: 0, roundsSurvived: 0, winnings: 0 });
+    cleared++;
+  }
+  if (!gone.size && !cleared) return;
   for (const o of db().chain.txs) if (o.status === "pending" && gone.has(o.ref?.gameId)) o.status = "skipped";
   db().feed = db().feed.filter((e) => !gone.has(e.gameId));
   // House bots that no game mentions any more go too.
   const inGames = new Set(Object.values(db().games).flatMap((g) => Object.keys(g.entrants)));
   for (const p of Object.values(db().players)) if (p.kind === "house" && !inGames.has(p.id)) delete db().players[p.id];
-  console.log(`[sentoff] old games removed: ${gone.size}`);
+  console.log(`[sentoff] old games removed: ${gone.size}, records cleared: ${cleared}`);
   store.save();
 }
 
