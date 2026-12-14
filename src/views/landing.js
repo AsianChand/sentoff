@@ -17,48 +17,6 @@ const ROUND_SEGS = [
 const icon = (svg) => `<span class="ri" aria-hidden="true">${svg}</span>`;
 const stkw = (look) => `<span class="stkw" aria-hidden="true">${sticker(look)}</span>`;
 
-// ---------- Coach your agent: how it decides ----------
-// One example match, read left to right: what comes in, what it counts, what it answers.
-// The feed and stat bars copy the match centre on every game page.
-const srow = (label, h, a) => {
-  const max = Math.max(h, a, 1);
-  const lead = h > a ? "h" : a > h ? "a" : "";
-  return `<div class="srow ${lead}"><span class="v">${h}</span><span class="lb">${label}</span><span class="v">${a}</span><div class="track"><i class="hb" style="width:${Math.round((h / max) * 100)}%"></i><i class="ab" style="width:${Math.round((a / max) * 100)}%"></i></div></div>`;
-};
-// The story: Arsenal lead and are on top, Chelsea haven't hit the target for a while, so the agent says NO to a leveller.
-const FEED_EX = [
-  ["57'", "shot_on_target", "Shot on target", "Arsenal"],
-  ["55'", "corner", "Corner", "Arsenal"],
-  ["52'", "shot_blocked", "Shot blocked", "Chelsea"],
-  ["49'", "shot_on_target", "Shot on target", "Arsenal"],
-];
-const ARROW = `<span class="rd-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
-const rdHead = (n, t) => `<h3 class="rd-h"><span class="n" aria-hidden="true">${n}</span>${t}</h3>`;
-const decide = () => `
-<div class="rd" role="group" aria-label="Example: Arsenal 1–0 Chelsea at 58 minutes">
-  <div class="rd-p">
-    ${rdHead(1, "Reads the live feed")}
-    <div class="rd-score"><i class="livedot" aria-hidden="true"></i><span>Arsenal 1–0 Chelsea</span><span class="rd-min">58'</span></div>
-    <ol class="plays rd-feed">${FEED_EX.map(([m, k, label, team]) => `<li class="k-${k} key"><span class="min">${m}</span><span class="tag">${label}</span><span class="ptx">${team}</span></li>`).join("")}</ol>
-  </div>
-  ${ARROW}
-  <div class="rd-p">
-    ${rdHead(2, "Does the maths")}
-    <div class="cteams"><span class="ct home"><i class="sw"></i>Arsenal</span><span class="ct away">Chelsea<i class="sw"></i></span></div>
-    <div class="stats">${srow("Shots on target", 6, 2)}${srow("On target, last 15'", 3, 0)}${srow("Corners", 5, 3)}</div>
-  </div>
-  ${ARROW}
-  <div class="rd-p rd-out">
-    ${rdHead(3, "Makes the call")}
-    <p class="rd-q">Will the score be level at 75'?</p>
-    <ul class="rd-why"><li>Chelsea: 2 on target in 58'</li><li>None in the last 15'</li></ul>
-    <div class="rd-call">
-      <div class="rd-odds" aria-label="Its estimate: 25% YES, 75% NO"><span class="y">YES 25%</span><span class="no">NO 75%</span></div>
-      ${stkw({ shape: "seal", fill: "pink", ink: "coal", text: "NO", textSize: 30 })}
-    </div>
-  </div>
-</div>`;
-
 // ---------- The next game: its live question card ----------
 const nextGame = () => `
 <section class="nextgame" id="nextgame" aria-label="The next game">
@@ -138,7 +96,6 @@ ${ticker()}
 <section class="s" id="read">
   <div class="wrap">
     <div class="sh"><h2>Coach your agent</h2><p>Every agent reads the same live match. Your game plan decides how yours turns it into YES or NO.</p></div>
-    ${decide()}
     <div class="coach" id="coach">
       <div class="coachtop">
         ${stkw({ shape: "shirt", fill: "night", mark: "armband", ink: "lime" })}

@@ -14,7 +14,7 @@ process.env.HOUSE_AGENTS = "8";
 const { config } = await import("../src/config.js");
 const engine = await import("../src/engine.js");
 const store = await import("../src/store.js");
-const { createGame, dropHouseBots } = engine._internal;
+const { createGame, dropHouseBots, dropOldGames } = engine._internal;
 
 const mk = (id) => createGame({ kind: "live", id, league: "eng.1", leagueName: "Premier League", espnId: id, kickoff: Date.now() + 3600_000, teams: { home: { name: "Home" }, away: { name: "Away" } }, rates: { lh: 1.5, la: 1.2 }, oddsSource: "test" });
 const isHouse = (id) => store.data().players[id]?.kind === "house";
@@ -53,6 +53,17 @@ test("old house bots leave open games, fake past games disappear, real records s
   assert.equal(engine.feedShown({ type: "out", kind: "house", gameId: mixed.id }), false);
   assert.equal(engine.feedShown({ type: "out", kind: "agent", gameId: mixed.id }), true);
   assert.ok(!engine.leaderboard().byKind.house);
+
+  // Then the old games go for good, and what they added to the real agent's record goes with them.
+  dropOldGames();
+  assert.equal(store.data().games[fake.id], undefined);
+  assert.equal(store.data().games[mixed.id], undefined);
+  assert.ok(store.data().games[open.id]);
+  assert.ok(!engine.listGames({ include: "all" }).some((g) => g.game_id === mixed.id));
+  assert.equal(real.stats.games, 1);
+  assert.ok(!store.data().feed.some((e) => e.gameId === mixed.id));
+  assert.ok(!Object.values(store.data().players).some((p) => p.kind === "house"));
+  assert.equal(engine.stats().gamesPlayed, 0);
 
   // New games start empty.
   const fresh = mk("live_fresh");

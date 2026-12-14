@@ -741,6 +741,43 @@ function dropHouseBots() {
   store.save();
 }
 
+// Finished games from the house-bot days (and games nobody entered) are deleted, along with what
+// they added to anyone's record. A game with a step that really landed onchain is kept.
+function dropOldGames() {
+  const house = (id) => db().players[id]?.kind === "house";
+  const landed = new Set(db().chain.txs.filter((o) => o.status === "done" && o.ref?.gameId).map((o) => o.ref.gameId));
+  const gone = new Set();
+  for (const g of Object.values(db().games)) {
+    if ((g.status !== "finished" && g.status !== "cancelled") || landed.has(g.id)) continue;
+    const ids = Object.keys(g.entrants);
+    if (ids.length && !ids.some(house)) continue;
+    for (const id of ids) {
+      const p = db().players[id];
+      if (!p || house(id)) continue;
+      const e = g.entrants[id];
+      const s = p.stats;
+      const won = g.payouts.find((x) => x.playerId === id && !x.refund);
+      s.games = Math.max(0, s.games - 1);
+      if (g.status === "finished") s.played = Math.max(0, (s.played || 0) - 1);
+      s.roundsSurvived = Math.max(0, s.roundsSurvived - g.rounds.filter((r) => r.status === "resolved" && (!e.outRound || r.n < e.outRound)).length);
+      if (won) {
+        s.wins = Math.max(0, s.wins - 1);
+        s.winnings = Math.max(0, Number((s.winnings - won.amount).toFixed(6)));
+      }
+    }
+    gone.add(g.id);
+    delete db().games[g.id];
+  }
+  if (!gone.size) return;
+  for (const o of db().chain.txs) if (o.status === "pending" && gone.has(o.ref?.gameId)) o.status = "skipped";
+  db().feed = db().feed.filter((e) => !gone.has(e.gameId));
+  // House bots that no game mentions any more go too.
+  const inGames = new Set(Object.values(db().games).flatMap((g) => Object.keys(g.entrants)));
+  for (const p of Object.values(db().players)) if (p.kind === "house" && !inGames.has(p.id)) delete db().players[p.id];
+  console.log(`[sentoff] old games removed: ${gone.size}`);
+  store.save();
+}
+
 const houseTimers = new Map();
 function scheduleHouse(g, n) {
   for (const h of housePlayers()) {
@@ -1070,7 +1107,10 @@ export function start() {
     if (a.ownerWallet) walletIndex.set(a.ownerWallet, a.id);
   }
   ensureHouse();
-  if (!config.houseAgents) dropHouseBots();
+  if (!config.houseAgents) {
+    dropHouseBots();
+    dropOldGames();
+  }
   adoptEscrow();
   // Games in play get a grace period after a restart before ESPN's clock counts as stale.
   for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "live") g.freshAt = Date.now();
@@ -1423,4 +1463,4 @@ export function stats() {
 }
 
 // For tests and scripts.
-export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext, dropHouseBots };
+export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext, dropHouseBots, dropOldGames };
