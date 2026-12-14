@@ -50,7 +50,8 @@ export const config = {
   practiceSecondsPerMinute: num(process.env.PRACTICE_SECONDS_PER_MINUTE, 5),
   practiceHalftimeSeconds: num(process.env.PRACTICE_HALFTIME_SECONDS, 25),
 
-  houseAgents: num(process.env.HOUSE_AGENTS, 8),
+  // Off: every agent in a game is a real one someone sent.
+  houseAgents: num(process.env.HOUSE_AGENTS, 0),
   maxPlayersPerGame: num(process.env.MAX_PLAYERS_PER_GAME, 1000),
 };
 

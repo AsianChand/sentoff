@@ -151,7 +151,7 @@ const fail = (res, err) => {
   res.status(msg ? 400 : 500).json({ error: msg || "Server error. Try again." });
 };
 
-const shown = () => Object.values(store.data().games).filter((g) => config.practiceOn || g.kind !== "practice");
+const shown = () => Object.values(store.data().games).filter(engine.isShown);
 function featured() {
   const games = shown();
   const pick = (list, by) => list.sort(by)[0];
@@ -175,14 +175,7 @@ function homeData(req) {
     stats: engine.stats(),
     leaderboard: engine.leaderboard(10),
     chain: chain.summary(),
-    feed: store
-      .data()
-      .feed.filter((e) => {
-        if (config.practiceOn || !e.gameId) return true;
-        const g = store.data().games[e.gameId];
-        return Boolean(g) && g.kind !== "practice";
-      })
-      .slice(-40),
+    feed: store.data().feed.filter(engine.feedShown).slice(-40),
     me: meOf(me),
     now: Date.now(),
   };
@@ -202,7 +195,7 @@ app.get("/watch", (req, res) => {
 
 app.get("/game/:id", (req, res) => {
   const g = gameOf(req.params.id);
-  if (!g) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+  if (!engine.isShown(g)) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
   const me = viewerOf(req);
   res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet }));
 });
@@ -263,7 +256,7 @@ app.get("/api/fixtures", (req, res) => res.set("Cache-Control", "no-store").json
 
 app.get("/api/live/:id", (req, res) => {
   const g = gameOf(req.params.id);
-  if (!g) return res.status(404).json({ error: "No such game." });
+  if (!engine.isShown(g)) return res.status(404).json({ error: "No such game." });
   const me = viewerOf(req);
   res.set("Cache-Control", "no-store").json({ ...engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary() });
 });
@@ -287,14 +280,14 @@ app.get("/api/chain/memo/:sig", limit("memo", 60, 60_000), async (req, res) => {
 app.get("/api/feed", (req, res) => {
   const since = Number(req.query.since) || 0;
   const game = typeof req.query.game === "string" ? req.query.game : null;
-  const items = store.data().feed.filter((e) => e.seq > since && (!game || e.gameId === game)).slice(-80);
+  const items = store.data().feed.filter((e) => e.seq > since && (!game || e.gameId === game) && engine.feedShown(e)).slice(-80);
   res.set("Cache-Control", "no-store").json({ items });
 });
 
 // Anyone can check a round's answer sheet against the hash posted onchain at the lock.
 app.get("/api/games/:id/rounds/:n/answers", (req, res) => {
   const g = gameOf(req.params.id);
-  const round = g?.rounds[Number(req.params.n) - 1];
+  const round = engine.isShown(g) ? g.rounds[Number(req.params.n) - 1] : null;
   if (!round) return res.status(404).json({ error: "No such round." });
   if (round.status === "open" || round.status === "upcoming") return res.status(409).json({ error: "This round hasn't locked yet." });
   const list = Object.entries(round.answers)

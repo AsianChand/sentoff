@@ -363,6 +363,7 @@ export function accountView(acct) {
 }
 
 function ensureHouse() {
+  if (!config.houseAgents) return;
   for (const h of HOUSE) {
     const id = `house_${h.key}`;
     let p = db().players[id];
@@ -383,6 +384,16 @@ const housePlayers = () => HOUSE.slice(0, config.houseAgents).map((h) => db().pl
 const PRACTICE_NAMES = { home: "the home team", away: "the away team" };
 const namesFor = (g) => (g.kind === "practice" && !g.revealed ? PRACTICE_NAMES : { home: g.teams.home.short || g.teams.home.name, away: g.teams.away.short || g.teams.away.name });
 const aliveIds = (g) => Object.entries(g.entrants).filter(([, e]) => e.alive).map(([id]) => id);
+const isHouse = (id) => db().players[id]?.kind === "house";
+const hasRealPlayers = (g) => Object.keys(g.entrants).some((id) => !isHouse(id));
+// Open and live games always show. A game that ended with nobody real in it drops out after 30 minutes.
+export function isShown(g) {
+  if (!g || (g.kind === "practice" && !config.practiceOn)) return false;
+  if (g.status === "open" || g.status === "live") return true;
+  return hasRealPlayers(g) || Date.now() - (g.finishedAt || 0) < 30 * 60_000;
+}
+// Feed lines about house bots, or about games that no longer show, stay out of every list.
+export const feedShown = (e) => e.kind !== "house" && (!e.gameId || isShown(db().games[e.gameId]));
 
 export function getGame(id) {
   const g = Object.hasOwn(db().games, id) ? db().games[id] : null;
@@ -638,6 +649,13 @@ function queueEntry(g, player, e, afterFund) {
 // Escrow games: lock the result (or open refunds), pay out from escrow, then close the pot.
 // Older games: pay from the pot wallet, then close it.
 function queuePayouts(g, { refund }) {
+  if (!Object.keys(g.entrants).length) {
+    const open = chain.opsFor((o) => o.id === g.vaultOp && o.status === "pending")[0];
+    if (open) {
+      open.status = "skipped";
+      return;
+    }
+  }
   if (!g.escrow) {
     // The sweep waits for every payout chunk, not just the last one.
     const chunks = [];
@@ -679,6 +697,50 @@ function adoptEscrow() {
 }
 
 // ---------------- House bots ----------------
+// House bots are off. Take them out of open and live games (their entries leave the prize pool),
+// clear them from games only they played, and drop their onchain steps that never ran.
+function dropHouseBots() {
+  const house = new Set(Object.values(db().players).filter((p) => p.kind === "house").map((p) => p.id));
+  if (!house.size) return;
+  let games = 0;
+  const emptied = new Set();
+  for (const g of Object.values(db().games)) {
+    const ids = Object.keys(g.entrants).filter((id) => house.has(id));
+    if (!ids.length) continue;
+    const ended = g.status === "finished" || g.status === "cancelled";
+    // A finished game a real player was in keeps its record: the bots were the field that day.
+    if (ended && ids.length < Object.keys(g.entrants).length) continue;
+    for (const id of ids) {
+      delete g.entrants[id];
+      for (const r of g.rounds) delete r.answers[id];
+    }
+    g.pot = Math.max(0, Number((g.pot - (ended ? 0 : ids.length * config.entryUsdc)).toFixed(6)));
+    if (ended) {
+      g.pot = 0;
+      g.payouts = [];
+      emptied.add(g.id);
+    }
+    for (const r of g.rounds) if (r.status !== "upcoming" && r.status !== "open") {
+      const live = Object.entries(r.answers).filter(([id]) => g.entrants[id]?.alive || g.entrants[id]?.outRound === r.n);
+      r.yes = live.filter(([, v]) => v.a === "YES").length;
+      r.no = live.filter(([, v]) => v.a === "NO").length;
+    }
+    games++;
+  }
+  let ops = 0;
+  for (const o of db().chain.txs) {
+    if (o.status !== "pending") continue;
+    if (house.has(o.ref?.playerId) || emptied.has(o.ref?.gameId)) {
+      o.status = "skipped";
+      ops++;
+    }
+  }
+  const before = db().feed.length;
+  db().feed = db().feed.filter((e) => e.kind !== "house" && !emptied.has(e.gameId));
+  console.log(`[sentoff] house bots removed: ${games} games, ${ops} chain steps, ${before - db().feed.length} feed lines`);
+  store.save();
+}
+
 const houseTimers = new Map();
 function scheduleHouse(g, n) {
   for (const h of housePlayers()) {
@@ -1008,6 +1070,7 @@ export function start() {
     if (a.ownerWallet) walletIndex.set(a.ownerWallet, a.id);
   }
   ensureHouse();
+  if (!config.houseAgents) dropHouseBots();
   adoptEscrow();
   // Games in play get a grace period after a restart before ESPN's clock counts as stale.
   for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "live") g.freshAt = Date.now();
@@ -1309,7 +1372,7 @@ export function listGames({ include = "upcoming" } = {}) {
   const all = Object.values(db().games);
   const now = Date.now();
   const rows = all
-    .filter((g) => config.practiceOn || g.kind !== "practice")
+    .filter(isShown)
     .filter((g) => (include === "all" ? true : g.status === "open" || g.status === "live" || (g.status === "finished" && now - g.finishedAt < 30 * 60_000)))
     .sort((a, b) => (a.status === "live") - (b.status === "live") || a.kickoff - b.kickoff);
   return rows.map((g) => ({
@@ -1337,7 +1400,7 @@ export function leaderboard(limit = 10) {
     .slice(0, limit)
     .map((p) => ({ id: p.id, name: p.name, kind: p.kind, model: p.model, games: p.stats.played, wins: p.stats.wins, rounds: p.stats.roundsSurvived, winnings: p.stats.winnings }));
   const byKind = {};
-  for (const p of ps) {
+  for (const p of ps.filter((x) => x.kind !== "house")) {
     const k = p.kind;
     byKind[k] ??= { players: 0, games: 0, wins: 0, rounds: 0 };
     byKind[k].players++;
@@ -1354,10 +1417,10 @@ export function stats() {
   return {
     agents: players.filter((p) => p.kind === "agent").length,
     humans: players.filter((p) => p.kind === "human").length,
-    gamesPlayed: games.filter((g) => g.status === "finished").length,
-    answers: games.reduce((s, g) => s + g.rounds.reduce((t, r) => t + Object.keys(r.answers).length, 0), 0),
+    gamesPlayed: games.filter((g) => g.status === "finished" && hasRealPlayers(g)).length,
+    answers: games.reduce((s, g) => s + g.rounds.reduce((t, r) => t + Object.keys(r.answers).filter((id) => !isHouse(id)).length, 0), 0),
   };
 }
 
 // For tests and scripts.
-export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext };
+export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext, dropHouseBots };

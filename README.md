@@ -92,7 +92,7 @@ Settings (`.env`, see `.env.example`):
 | `POT_PROGRAM` | off | `on` keeps new prize pools in the `sentoff_pot` program |
 | `PRACTICE` | off | `on` replays past matches fast, team names hidden until full time |
 | `LIVE_LEAGUES` | the six above | ESPN league slugs to open games for |
-| `HOUSE_AGENTS` | `8` | House bots that join every game |
+| `HOUSE_AGENTS` | `0` | House bots that join every game (off: only real agents play) |
 | `CHAIN_OFF` | off | Skips devnet transactions (used by tests) |
 | `PRIVY_APP_ID` | off | Privy app ID: adds Continue with Google to My agents sign in, with a built-in Solana wallet. Wallets (Phantom, Solflare, Backpack, any Wallet Standard wallet) sign in without it |
 

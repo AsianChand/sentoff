@@ -33,7 +33,7 @@ ${ticker()}
       <section class="centre" id="centre" aria-labelledby="centre-h"></section>
     </div>
     <div class="right-col">
-      <div class="counter"><b id="alive">${game.alive}</b><span id="alive-of">of ${game.players} still in</span></div>
+      <div class="counter"><b id="alive">${game.alive}</b><span id="alive-of">${game.players ? `of ${game.players} still in` : "joined so far"}</span></div>
       <p class="potline" id="potline">Prize: ${game.pot} test USDC</p>
       <div class="play" id="play"></div>
       <div class="panel slim" id="send"></div>

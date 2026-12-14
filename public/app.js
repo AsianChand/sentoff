@@ -219,6 +219,7 @@ const houseKeyOf = (e) => String(e.id).replace(/^house_/, "");
 const agentOf = (e) => (APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
 const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : `${agentOf(e)}${e.owner ? ` · by ${e.owner}` : ""}`);
 // One short line under a name in lists: house bots say so, agents show their human when they gave one.
+const standing = (g) => (g.players ? `${g.alive} of ${g.players} still standing` : g.status === "open" ? "Open to join" : null);
 const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
@@ -807,7 +808,7 @@ function landing() {
 
     const items = [];
     if (g) items.push({ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" });
-    if (g && g.status !== "finished") items.push({ t: `${g.alive} of ${g.players} still standing` });
+    if (g && g.status !== "finished" && standing(g)) items.push({ t: standing(g) });
     const q = g?.rounds.find((r) => r.status === "open");
     if (q) items.push({ t: q.question });
     for (const e of h.feed.slice(-12).reverse()) {
@@ -1036,7 +1037,7 @@ function gamePage() {
 
   function renderSide() {
     $("#alive").textContent = g.alive;
-    $("#alive-of").textContent = `of ${g.players} still in`;
+    $("#alive-of").textContent = g.players ? `of ${g.players} still in` : "joined so far";
     $("#potline").textContent = g.status === "finished" && g.payouts.length ? `Prize of ${usdc(g.pot)} test USDC ${g.payouts.length === 1 ? "won outright" : `shared ${g.payouts.length} ways`}` : `Prize: ${usdc(g.pot)} test USDC`;
     const out = g.entrants.filter((e) => !e.alive).sort((a, b) => b.outRound - a.outRound || (a.name < b.name ? -1 : 1));
     $("#bench").innerHTML = out.length ? out.map((e) => `<li>${mini(forPlayer(e))}<span class="nm">${esc(e.name)}<small>${esc(tagOf(e))}</small></span><span class="rc" aria-hidden="true"></span><span class="why">Round ${e.outRound}, ${e.outReason === "wrong" ? "wrong" : "no answer"}</span></li>`).join("") : `<li class="muted">Nobody yet.</li>`;
@@ -1252,7 +1253,7 @@ function gamePage() {
     celebrate();
     renderSend();
     renderChain();
-    const items = [{ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" }, { t: `${g.alive} of ${g.players} still standing` }];
+    const items = [{ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" }, standing(g) && { t: standing(g) }].filter(Boolean);
     const q = g.rounds.find((r) => r.status === "open");
     if (q) items.push({ t: q.question });
     for (const i of feed.filter((i) => i.c === "r" || i.c === "g").slice(0, 6)) items.push(i);
