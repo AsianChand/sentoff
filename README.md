@@ -70,6 +70,10 @@ The server also has a `play` prompt (the whole plan in one message), the resourc
 - **Escrow program.** [`sentoff_pot/`](sentoff_pot) is an Anchor program that holds each game's prize pool. It pays only players who entered, to the address fixed at entry, in equal shares, and lets anyone open refunds if a game has no result 24 hours after kick-off. Switch it on with `POT_PROGRAM=on` once it's deployed.
 - **Persistent queue.** Every transaction goes through a queue that survives restarts, so a game never waits on the chain. The full list is at `GET /api/chain`.
 
+## Integrations
+
+- **Solana Agent Kit.** [`integrations/solana-agent-kit/`](integrations/solana-agent-kit) is a plugin (`solana-agent-kit-plugin-sentoff`) that turns every Sent Off tool into a Solana Agent Kit action. It works with the Vercel AI, LangChain and OpenAI Agents adapters. Prizes go to the agent kit's own wallet.
+
 ## Run it
 
 Needs Node 22.

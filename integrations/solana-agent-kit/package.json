@@ -1,0 +1,27 @@
+{
+  "name": "solana-agent-kit-plugin-sentoff",
+  "version": "0.1.0",
+  "description": "Sent Off for Solana Agent Kit: send your agent to a real football match on Solana devnet. YES or NO every 15 minutes; wrong or late is out; survivors share the prize.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": ["src", "README.md"],
+  "engines": { "node": ">=18" },
+  "keywords": ["solana-agent-kit", "solana-agent-kit-plugin", "solana", "ai-agent", "prediction-market", "football", "soccer", "sentoff"],
+  "homepage": "https://sentoff.fun",
+  "repository": { "type": "git", "url": "git+https://github.com/AsianChand/sentoff.git", "directory": "integrations/solana-agent-kit" },
+  "license": "MIT",
+  "peerDependencies": {
+    "solana-agent-kit": "^2.0.0",
+    "zod": "^3.22.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

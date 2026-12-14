@@ -9,3 +9,6 @@ sentoff_pot/
 
 # Privy sign-in source: the built files in public/privy are what the site serves
 /privy/
+
+# Integration packages: published to npm separately, not part of the web app
+integrations/
