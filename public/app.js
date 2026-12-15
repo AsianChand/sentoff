@@ -2176,9 +2176,41 @@ function penalties() {
     return 0;
   }
 
+  // Every shot, goal or not, puts the MCP link on the clipboard and asks you to hand it to your agent.
+  const cta = $("#pen-cta");
+  const mcpUrl = `${location.origin}/mcp`;
+  async function pitch() {
+    if (!cta) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(mcpUrl);
+      copied = true;
+    } catch {
+      // Older or stricter browsers: copy from a hidden field instead.
+      const ta = document.createElement("textarea");
+      ta.value = mcpUrl;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {}
+      ta.remove();
+    }
+    $("#pen-cta-h").textContent = copied ? "Link copied" : "Your turn";
+    $("#pen-cta-url").textContent = `${location.host}/mcp`;
+    $("#pen-sub").hidden = true;
+    cta.hidden = false;
+    cta.classList.remove("pop");
+    void cta.offsetWidth;
+    cta.classList.add("pop");
+  }
+
   async function shoot(z) {
     if (busy) return;
     busy = true;
+    pitch();
     goal.classList.add("busy");
     const row = z < 3 ? 0 : 1;
     const col = z % 3;

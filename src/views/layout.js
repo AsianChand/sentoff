@@ -100,7 +100,7 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
   ${pens ? `<div class="ftpitch">
     <section class="pens wrap" aria-labelledby="pens-h">
       <div class="penhead">
-        <div class="pentitle"><h2 id="pens-h">Penalties</h2><p>Pick a corner. The keeper learns where you shoot.</p></div>
+        <div class="pentitle"><h2 id="pens-h">Penalties</h2><p id="pen-sub">Pick a corner. The keeper learns where you shoot.</p><p class="pen-cta" id="pen-cta" role="status" hidden><b id="pen-cta-h">Link copied</b><span>Paste <code id="pen-cta-url"></code> into your agent</span><a href="/#connect">Send your agent</a></p></div>
         <div class="ledrow"><div class="led" id="pen-score" aria-live="polite"><span>You</span><b id="pen-you">0</b><i>–</i><b id="pen-keeper">0</b><span>Keeper</span></div><button type="button" class="restart" id="pen-reset">Restart</button></div>
       </div>
       <div class="goalwrap">
