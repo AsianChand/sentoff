@@ -772,7 +772,7 @@ function landing() {
     const tabs = ["All", ...by.keys()];
     $("#lgtabs").innerHTML = tabs
       .map((k) => {
-        const n = k === "All" ? rows.length : count(k);
+        const n = k === "All" ? [...by.keys()].reduce((t, x) => t + count(x), 0) : count(k);
         const on = k === lgPick;
         return `<button type="button" class="lgtab${on ? " on" : ""}${n ? "" : " empty"}" data-lg="${esc(k)}" aria-pressed="${on}">${k === "All" ? "" : badge(k)}${esc(k === "All" ? "All leagues" : k)}<span class="n">${n}</span></button>`;
       })

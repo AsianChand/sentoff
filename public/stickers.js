@@ -206,5 +206,5 @@ export function cupSVG({ fill = C.lime, shade = "#b9c834", big = true, ribbons =
   <rect x="46" y="222" width="108" height="20" rx="5" fill="${C.coal}" stroke="${shade}" stroke-width="3"/>
 </svg>`;
 }
-export const cup1 = (label = "", ribbons = [C.pink, C.violet]) => cupSVG({ fill: C.lime, shade: "#b9c834", big: true, ribbons, label });
-export const cup2 = (label = "", ribbons = [C.lime, C.violet]) => cupSVG({ fill: C.pink, shade: "#c955ba", big: false, ribbons, label });
+export const cup1 = (label = "", ribbons = null) => cupSVG({ fill: C.lime, shade: "#b9c834", big: true, ribbons, label });
+export const cup2 = (label = "", ribbons = null) => cupSVG({ fill: C.pink, shade: "#c955ba", big: false, ribbons, label });

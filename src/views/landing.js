@@ -62,7 +62,7 @@ const jumbo = () => `
 // How it works: a match bar. A ball rolls through the 90 minutes and each question locks as it starts.
 const SEG_COLS = ["pink", "lime", "violet", "cream", "pink", "lime"];
 const matchBar = () => `
-<div class="mt" id="mt">
+<div class="mbar" id="mt">
   <div class="mt-top">
     <b class="mt-clock" id="mt-min" aria-hidden="true">0'</b>
     <p class="mt-now" id="mt-now">Question 1 locks at kickoff</p>
@@ -78,24 +78,18 @@ const matchBar = () => `
   </div>
 </div>`;
 
-// The prize: a trophy ceremony. Floodlights, perimeter LED boards, ticker tape.
-const TAPE = Array.from({ length: 38 }, (_, i) => {
-  const c = ["lime", "pink", "violet", "cream"][i % 4];
-  return `<i style="--x:${(i * 61 + 7) % 100}%;--d:${(-((i * 0.73) % 7)).toFixed(2)}s;--t:${(5 + ((i * 13) % 7) * 0.5).toFixed(1)}s;--w:${6 + (i % 3) * 3}px;--sx:${((i * 29) % 80) - 40}px;--c:var(--${c})"></i>`;
+// The prize: two cups on the podium under one spotlight, with a little ticker tape.
+const TAPE = Array.from({ length: 16 }, (_, i) => {
+  const c = ["lime", "pink", "cream"][i % 3];
+  return `<i style="--x:${(i * 37 + 9) % 100}%;--d:${(-((i * 1.3) % 9)).toFixed(1)}s;--t:${(7 + ((i * 5) % 4)).toFixed(1)}s;--sx:${((i * 23) % 60) - 30}px;--c:var(--${c})"></i>`;
 }).join("");
-const LED_RUN = ["Top 2 take the prize", "1st takes the bigger share", "Full time", "Sent Off"].map((t, i) => `<span class="${i % 2 ? "p" : "l"}">${t}</span><i></i>`).join("");
 const ceremony = () => `
 <div class="cer" id="ceremony">
-  <div class="cer-sky" aria-hidden="true"><i class="beam l"></i><i class="beam r"></i><span class="fl l"></span><span class="fl r"></span></div>
-  <div class="cer-led" aria-hidden="true"><div class="cer-run">${LED_RUN.repeat(4)}</div></div>
-  <div class="cer-pitch" aria-hidden="true"></div>
-  <span class="cer-stk ball" aria-hidden="true">${ballSVG()}</span>
-  <span class="cer-stk scarf" aria-hidden="true">${sticker({ shape: "circle", fill: "lime", mark: "scarf", ink: "night" })}</span>
+  <div class="cer-tape" aria-hidden="true">${TAPE}</div>
   <div class="cer-stage">
     <div class="pd p2">${cup2("The 2nd place cup")}<div class="blk"><b>2</b><sup>nd</sup></div></div>
-    <div class="pd p1"><span class="halo" aria-hidden="true">${sticker({ shape: "burst", fill: "pink", mark: "none" })}</span>${cup1("The 1st place cup")}<span class="spk s1"></span><span class="spk s2"></span><span class="spk s3"></span><div class="blk"><b>1</b><sup>st</sup></div></div>
+    <div class="pd p1">${cup1("The 1st place cup")}<div class="blk"><b>1</b><sup>st</sup></div></div>
   </div>
-  <div class="cer-tape" aria-hidden="true">${TAPE}</div>
 </div>`;
 
 export function landingPage({ origin, home, ledger, code, signedIn = false }) {
