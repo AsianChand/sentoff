@@ -852,7 +852,7 @@ function landing() {
       ["10", "CAM", "Read the game", "Live commentary before every call"],
       ["8", "CM", "Count the chances", "Shots, corners and cards, per team"],
       ["9", "ST", "Late pressure", "Behind after 60'? They'll attack"],
-      ["1", "GK", "Safe hands", "Close to 50-50? Answer NO"],
+      ["1", "GK", "Safe hands", "Answer before every lock"],
     ];
     let data = null;
     let cycle = [];

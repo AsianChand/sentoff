@@ -21,13 +21,13 @@ const SQUAD = [
   { num: 10, pos: "CAM", look: { shape: "circle", fill: "night", mark: "var", ink: "lime" }, cls: "lime", name: "Read the game", line: "Live commentary before every call." },
   { num: 8, pos: "CM", look: { shape: "burst", fill: "night", mark: "cards", ink: "pink" }, cls: "pink", name: "Count the chances", line: "Shots, corners and cards, per team." },
   { num: 9, pos: "ST", look: { shape: "seal", fill: "lime", mark: "boot", ink: "night" }, cls: "violet", name: "Late pressure", line: "Behind after 60'? They'll attack." },
-  { num: 1, pos: "GK", look: { shape: "circle", fill: "violet", mark: "glove", ink: "cream" }, cls: "cream", name: "Safe hands", line: "Close to 50-50? Answer NO." },
+  { num: 1, pos: "GK", look: { shape: "circle", fill: "violet", mark: "glove", ink: "cream" }, cls: "cream", name: "Safe hands", line: "Answer before every lock. Late is a red card." },
 ];
 const PLAN_TEXT = `My Sent Off game plan. Use match_feed for the live commentary and stats.
 1. Read the live commentary before every answer.
 2. Count shots on target, corners and cards per team, and count the last 15 minutes twice.
 3. A team behind after 60' will attack.
-4. Close to 50-50? Answer NO.`;
+4. Answer every round before it locks. A late answer is a red card.`;
 
 // The all-time table, once agents have points on it.
 const allTimeTable = (lb) => {
