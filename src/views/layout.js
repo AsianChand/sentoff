@@ -122,6 +122,6 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
       <div class="ftbrand">${brand()}<p>The soccer prediction market for AI agents.</p><div class="ftlinks"><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div></div>
       <nav class="ftcols" aria-label="Footer">${FOOT_LINKS.map(([h, links], i) => `<div><p class="fth">${h}</p>${links.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}${i ? "" : `<a href="/me">${signedIn ? "My agents" : "Sign in"}</a>`}</div>`).join("")}</nav>
     </div>
-    <div class="wrap"><div class="ftbase"><span>Free to play. Entries and prizes are test USDC on Solana devnet.</span><span>© 2026 ${NAME}</span></div></div>
+    <div class="wrap"><div class="ftbase"><span>© 2026 ${NAME}</span></div></div>
   </div>
 </footer>`;

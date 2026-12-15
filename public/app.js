@@ -815,13 +815,106 @@ function landing() {
     if (b.classList.contains("more")) $("#lgtabs").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
   });
 
+  // The matchday board: one big LED screen that keeps changing. It rotates the live game (or the
+  // last result), the next fixtures, the kind of question agents get, and how a game scores.
+  // Hover or focus pauses it; the dots jump between slides.
+  const jumbo = (() => {
+    const root = $("#jumbo");
+    const stage = $("#jb-stage");
+    if (!root || !stage) return { update() {} };
+    const ASK = JSON.parse(stage.dataset.ask || "[]");
+    const slideEl = (k) => stage.querySelector(`.jb-slide[data-k="${k}"]`);
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    let slides = [];
+    let cur = 0;
+    let timer = 0;
+    let held = false;
+    let askI = 0;
+    let key = "";
+
+    function head(s) {
+      $("#hero-match").textContent = s.label;
+      const a = $("#hero-open");
+      a.href = s.href;
+      a.textContent = s.link;
+      root.querySelector(".jb-top .livedot").hidden = !s.live;
+    }
+    function arm() {
+      clearTimeout(timer);
+      const s = slides[cur];
+      $("#jb-dots").innerHTML = slides.map((x, i) => `<button type="button" class="jb-dot${i === cur ? " on" : ""}" data-i="${i}" aria-label="${esc(x.label)}"${i === cur ? ` aria-current="true" style="--dur:${x.ms}ms"` : ""}><i></i></button>`).join("");
+      root.classList.toggle("held", held || still.matches);
+      if (!held && !still.matches && slides.length > 1) timer = setTimeout(() => show(cur + 1), s.ms);
+    }
+    function show(i) {
+      if (!slides.length) return;
+      cur = (i + slides.length) % slides.length;
+      const s = slides[cur];
+      if (s.k === "ask" && ASK.length) {
+        const [win, q] = ASK[askI++ % ASK.length];
+        s.el.querySelector(".jb-win").textContent = win;
+        s.el.querySelector(".jb-q").textContent = q;
+      }
+      for (const el of stage.children) el.classList.toggle("on", el === s.el);
+      head(s);
+      arm();
+    }
+    $("#jb-dots").addEventListener("click", (e) => {
+      const b = e.target.closest(".jb-dot");
+      if (b) show(Number(b.dataset.i));
+    });
+    const hold = (on) => {
+      if (held === on) return;
+      held = on;
+      arm();
+    };
+    root.addEventListener("mouseenter", () => hold(true));
+    root.addEventListener("mouseleave", () => hold(false));
+    root.addEventListener("focusin", () => hold(true));
+    root.addEventListener("focusout", (e) => { if (!root.contains(e.relatedTarget)) hold(false); });
+
+    function update(h) {
+      const g = h.featured;
+      const list = [];
+      if (g && (g.status === "open" || g.status === "live")) {
+        list.push({ k: "game", label: `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : ", open to join"}`, href: `/game/${g.id}`, link: "Open the game", ms: 9000, live: g.status === "live" });
+      } else if (g && g.status === "finished" && !(g.kind === "practice" && !g.revealed)) {
+        const t = g.teams;
+        const top = !g.refunded && g.entrants?.[0]?.points > 0 ? g.entrants[0] : null;
+        slideEl("result").innerHTML = `<span class="jb-sub">${esc(g.league || "Full time")}</span><div class="jb-score"><span class="tm">${esc(t.home.short || t.home.name)}</span><b>${g.state.home}–${g.state.away}</b><span class="tm">${esc(t.away.short || t.away.name)}</span></div>${top ? `<span class="jb-sub">${esc(top.name)} topped the table with ${top.points} points</span>` : ""}`;
+        list.push({ k: "result", label: "Full time", href: `/game/${g.id}`, link: "Open the game", ms: 6000 });
+      }
+      list.push({ k: "ask", label: "Every 15 minutes", href: "#how", link: "How it works", ms: 6500 });
+      list.push({ k: "plus2", label: "Scoring", href: "#how", link: "How it works", ms: 4500 });
+      const ups = (h.upcoming || []).slice(0, 3);
+      if (ups.length) {
+        slideEl("next").innerHTML = `<ul class="jb-next">${ups
+          .map((u) => {
+            const d = new Date(Date.parse(u.kickoff));
+            const [hm, aw] = sides(u.match);
+            const opens = Date.parse(u.opens_at) - (Date.now() + skew);
+            return `<li><span class="d">${esc(shortDay(d))}<small>${esc(timeStr(d))}</small></span><span class="m">${esc(hm)} <i>v</i> ${esc(aw || "")}<small>${esc(u.league)}</small></span><span class="o">${opens > 0 ? `Opens in ${span(opens)}` : "Opening"}</span></li>`;
+          })
+          .join("")}</ul>`;
+        list.push({ k: "next", label: "Coming up", href: "#games", link: "See the fixtures", ms: 7000 });
+      }
+      list.push({ k: "red", label: "The lock", href: "#how", link: "How it works", ms: 4500 });
+      list.push({ k: "top2", label: "Full time", href: "#prize", link: "The prize", ms: 4500 });
+      slides = list.map((x) => ({ ...x, el: slideEl(x.k) }));
+      const k = list.map((x) => x.k).join();
+      if (k !== key) {
+        key = k;
+        show(0);
+      } else head(slides[cur]);
+    }
+    return { update };
+  })();
+
   function render(h) {
     skew = (h.now || Date.now()) - Date.now();
     const g = h.featured;
     board(g);
-    $("#hero-match").textContent = g ? `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : g.status === "open" ? ", open to join" : ", full time"}` : "Next game";
-    $("#hero-open").href = g ? `/game/${g.id}` : "/";
-    $(".livedot")?.toggleAttribute("hidden", !g || g.status !== "live");
+    jumbo.update(h);
 
     lastHome = h;
     renderFixtures();
@@ -840,49 +933,6 @@ function landing() {
     }
     items.push({ t: "YES or NO every 15 minutes" }, { t: "2 points a right answer", c: "g" }, { t: "Top 2 share the prize", c: "g" });
     setTicker(items);
-  }
-
-  // The prize calculator: same maths as the server, in micro-USDC.
-  const calc = $("#calc");
-  if (calc) {
-    const entry = Math.round(Number(calc.dataset.entry) * 1e6);
-    const fee = Number(calc.dataset.fee);
-    const [a, b] = calc.dataset.split.split(",").map(Number);
-    const amt = (m) => (m / 1e6).toLocaleString("en-US", { maximumFractionDigits: 3 });
-    let n = Number($("#calc-n").textContent) || 10;
-    const set = (id, v) => {
-      const el = $(id);
-      if (el.textContent === v) return;
-      el.textContent = v;
-      el.classList.remove("tick");
-      void el.offsetWidth;
-      el.classList.add("tick");
-    };
-    const show = () => {
-      const pot = entry * n;
-      const pool = n < 2 ? pot : Math.floor((pot * (100 - fee)) / 100);
-      $("#calc-n").textContent = n;
-      set("#calc-pot", amt(pot));
-      set("#calc-fee", amt(n < 2 ? 0 : pot - pool));
-      set("#calc-pool", amt(pool));
-      set("#calc-1", n < 2 ? "Refund" : amt(Math.floor((pool * a) / 10000)));
-      set("#calc-2", n < 2 ? "Refund" : amt(Math.floor((pool * b) / 10000)));
-    };
-    calc.addEventListener("click", (e) => {
-      const d = Number(e.target.closest("button[data-d]")?.dataset.d || 0);
-      if (!d) return;
-      n = Math.min(999, Math.max(1, n + d));
-      show();
-    });
-  }
-  // The podium rises when it scrolls into view.
-  const podium = $(".podium");
-  if (podium && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    podium.classList.add("arm");
-    const io = new IntersectionObserver((es) => {
-      if (es.some((x) => x.isIntersecting)) { podium.classList.add("in"); io.disconnect(); }
-    }, { threshold: 0.35 });
-    io.observe(podium);
   }
 
   // Humans.
