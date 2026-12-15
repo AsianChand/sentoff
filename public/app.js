@@ -2067,9 +2067,6 @@ function crowdDoes(crowd, cls) {
 }
 
 const SAVED_STAMP = { shape: "seal", fill: "pink", ink: "coal", text: "SAVED", textSize: 17 };
-const POST_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "POST", textSize: 21 };
-const BAR_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "BAR", textSize: 24 };
-const WIDE_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "WIDE", textSize: 21 };
 
 function penalties() {
   const crowd = buildCrowd(); // the stands are on every page; the penalty goal isn't
@@ -2153,26 +2150,56 @@ function penalties() {
       } catch {}
       ta.remove();
     }
-    $("#pen-cta-h").textContent = copied ? "Link copied" : "Your turn";
+    $("#pen-cta-h").textContent = copied ? "Link copied" : "Copy this link";
     $("#pen-cta-url").textContent = `${location.host}/mcp`;
-    $("#pen-sub").hidden = true;
+    const fresh = cta.hidden;
     cta.hidden = false;
-    cta.classList.remove("pop");
+    cta.classList.remove("pop", "bump");
     void cta.offsetWidth;
-    cta.classList.add("pop");
+    cta.classList.add(fresh ? "pop" : "bump");
+    later();
   }
+  // The card stays while you play, and slides away a while after your last shot.
+  let ctaT = 0;
+  const later = (ms = 9000) => {
+    clearTimeout(ctaT);
+    ctaT = setTimeout(() => (cta.hidden = true), ms);
+  };
+  cta?.addEventListener("mouseenter", () => clearTimeout(ctaT));
+  cta?.addEventListener("mouseleave", () => later(4000));
+  $("#pen-cta-x")?.addEventListener("click", () => {
+    clearTimeout(ctaT);
+    cta.hidden = true;
+  });
+
+  // The penalty box is drawn in perspective; set the ball on the projected spot.
+  const box = $("#pbox");
+  const spotEl = $("#pspot");
+  const plane = box?.querySelector(".plane");
+  function placeBall() {
+    if (!box || !spotEl || !plane) return;
+    const b = box.getBoundingClientRect();
+    const r = spotEl.getBoundingClientRect();
+    box.style.height = `${Math.round(plane.getBoundingClientRect().height)}px`;
+    const y = r.top + r.height / 2 - b.top;
+    ball.style.top = `${y - ball.offsetHeight * 0.3}px`;
+    $("#pshadow").style.top = `${y}px`;
+  }
+  placeBall();
+  addEventListener("resize", placeBall);
+  document.fonts?.ready.then(placeBall);
 
   async function shoot(z) {
     if (busy) return;
     busy = true;
     pitch();
     goal.classList.add("busy");
+    box?.classList.add("kicked");
     const row = z < 3 ? 0 : 1;
     const col = z % 3;
     const k = guess();
-    // Corners are tight: high ones can hit the woodwork, low ones can go wide.
-    const miss = Math.random() < (row === 0 ? (col === 1 ? 0.12 : 0.25) : col === 1 ? 0 : 0.1);
-    const outcome = miss ? (row === 1 ? "wide" : col === 1 ? "bar" : "post") : Math.random() < saveChance(k, col, row) ? "save" : "goal";
+    // The ball always goes where you aim. Only the keeper can stop it.
+    const outcome = Math.random() < saveChance(k, col, row) ? "save" : "goal";
     st.cols[col]++;
     st.hist = [...st.hist, z].slice(-12);
 
@@ -2182,9 +2209,6 @@ function penalties() {
     let [tx, ty] = mid(zone);
     tx += col === 0 ? -zr.width * 0.2 : col === 2 ? zr.width * 0.2 : 0;
     ty += row === 0 ? -zr.height * 0.18 : zr.height * 0.14;
-    if (outcome === "post") tx = col === 0 ? gr.left + 6 : gr.right - 6;
-    if (outcome === "bar") ty = gr.top + 6;
-    if (outcome === "wide") tx = col === 0 ? gr.left - 34 : gr.right + 34;
     const [bx, by] = mid(ball);
     const dx = tx - bx;
     const dy = ty - by;
@@ -2231,26 +2255,12 @@ function penalties() {
       stamp(goal, SAVED_STAMP, "mid");
       crowdDoes(crowd, "groan", 900);
       if (!calm.matches) {
-        const away = (col === 0 ? -1 : col === 2 ? 1 : Math.random() < 0.5 ? -1 : 1) * 150;
+        // Parried: it drops in front of the keeper and rolls back towards you, inside the posts.
+        const away = (col === 1 ? (Math.random() < 0.5 ? -1 : 1) : col === 0 ? 1 : -1) * gr.width * 0.08;
         ball.animate(
-          [{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: `translate(calc(-50% + ${dx + away}px), calc(-50% + ${dy + 120}px)) scale(.7) rotate(-300deg)`, opacity: 0 }],
+          [{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: `translate(calc(-50% + ${dx + away}px), calc(-50% + ${dy * 0.25}px)) scale(.8) rotate(-300deg)`, opacity: 0 }],
           { duration: 650, easing: "ease-out", fill: "forwards" },
         );
-      }
-    } else {
-      st.run = 0;
-      if (outcome !== "wide") {
-        const post = goal.querySelector(outcome === "bar" ? ".bar" : col === 0 ? ".post.l" : ".post.r");
-        post.classList.remove("hit");
-        void post.offsetWidth;
-        post.classList.add("hit");
-      }
-      stamp(goal, outcome === "bar" ? BAR_STAMP : outcome === "wide" ? WIDE_STAMP : POST_STAMP, "mid");
-      crowdDoes(crowd, "groan", 900);
-      if (!calm.matches) {
-        // Off the woodwork it rebounds towards you; wide, it carries on past the post.
-        const end = outcome === "wide" ? `translate(calc(-50% + ${dx * 1.25}px), calc(-50% + ${dy * 1.05}px)) scale(.4) rotate(700deg)` : `translate(calc(-50% + ${dx * 0.4}px), calc(-50% + ${dy * 0.2}px)) scale(1.05) rotate(400deg)`;
-        ball.animate([{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: end, opacity: 0 }], { duration: 700, easing: "ease-out", fill: "forwards" });
       }
     }
     keep();
@@ -2262,8 +2272,9 @@ function penalties() {
       keeper.style.transform = "";
       setTimeout(() => keeper.classList.add("idle"), 360);
       goal.classList.remove("busy");
+      box?.classList.remove("kicked");
       busy = false;
-    }, 1500);
+    }, 1250);
   }
 
   goal.addEventListener("click", (ev) => {

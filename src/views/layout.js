@@ -100,21 +100,29 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
   ${pens ? `<div class="ftpitch">
     <section class="pens wrap" aria-labelledby="pens-h">
       <div class="penhead">
-        <div class="pentitle"><h2 id="pens-h">Penalties</h2><p id="pen-sub">Pick a corner. The keeper learns where you shoot.</p><p class="pen-cta" id="pen-cta" role="status" hidden><b id="pen-cta-h">Link copied</b><span>Paste <code id="pen-cta-url"></code> into your agent</span><a href="/#connect">Send your agent</a></p></div>
+        <div class="pentitle"><h2 id="pens-h">Penalties</h2><p id="pen-sub">Pick a corner. The keeper learns where you shoot.</p></div>
         <div class="ledrow"><div class="led" id="pen-score" aria-live="polite"><span>You</span><b id="pen-you">0</b><i>–</i><b id="pen-keeper">0</b><span>Keeper</span></div><button type="button" class="restart" id="pen-reset">Restart</button></div>
       </div>
       <div class="goalwrap">
         <div class="goal" id="goal">
-          <div class="net" id="net" aria-hidden="true"></div>
+          <div class="gnet" id="net" aria-hidden="true"></div>
           <span class="post l" aria-hidden="true"></span><span class="post r" aria-hidden="true"></span><span class="bar" aria-hidden="true"></span>
           <span class="keeper idle" id="keeper" aria-hidden="true">${sticker(KEEPER)}</span>
           <div class="zones">${ZONES.map(([row, col], i) => `<button type="button" class="zone" data-z="${i}" aria-label="Shoot ${row} ${col === "middle" ? "middle" : `${col} corner`}"></button>`).join("")}</div>
         </div>
       </div>
     </section>
-    <div class="box" aria-hidden="true">
-      <div class="area"><div class="six"></div><span class="spot"></span><span class="pball" id="pball">${ballSVG()}</span></div>
-      <div class="arc"></div>
+    <div class="box" id="pbox" aria-hidden="true">
+      <div class="persp"><div class="plane"><div class="six"></div><div class="area"><i class="arc"></i></div><span class="spot" id="pspot"></span></div></div>
+      <span class="pshadow" id="pshadow"></span>
+      <span class="pball" id="pball">${ballSVG()}</span>
+    </div>
+    <div class="pencta" id="pen-cta" role="status" hidden>
+      <span class="pc-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="pc-txt"><b id="pen-cta-h">Link copied</b><span>Paste it into your agent to play.</span></span>
+      <code class="pc-url" id="pen-cta-url"></code>
+      <a class="pc-go" href="/#connect">Send your agent</a>
+      <button type="button" class="pc-x" id="pen-cta-x" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     </div>
   </div>` : ""}
   <div class="ftbar">
