@@ -108,6 +108,7 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
           <div class="gnet" id="net" aria-hidden="true"></div>
           <span class="post l" aria-hidden="true"></span><span class="post r" aria-hidden="true"></span><span class="bar" aria-hidden="true"></span>
           <span class="keeper idle" id="keeper" aria-hidden="true">${sticker(KEEPER)}</span>
+          <span class="aim" id="aim" aria-hidden="true"></span>
           <div class="zones">${ZONES.map(([row, col], i) => `<button type="button" class="zone" data-z="${i}" aria-label="Shoot ${row} ${col === "middle" ? "middle" : `${col} corner`}"></button>`).join("")}</div>
         </div>
       </div>

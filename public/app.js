@@ -2067,6 +2067,8 @@ function crowdDoes(crowd, cls) {
 }
 
 const SAVED_STAMP = { shape: "seal", fill: "pink", ink: "coal", text: "SAVED", textSize: 17 };
+const POST_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "POST", textSize: 21 };
+const BAR_STAMP = { shape: "burst", fill: "cream", ink: "violet", text: "BAR", textSize: 24 };
 
 function penalties() {
   const crowd = buildCrowd(); // the stands are on every page; the penalty goal isn't
@@ -2152,25 +2154,33 @@ function penalties() {
     }
     $("#pen-cta-h").textContent = copied ? "Link copied" : "Copy this link";
     $("#pen-cta-url").textContent = `${location.host}/mcp`;
-    const fresh = cta.hidden;
+    const fresh = cta.hidden || cta.classList.contains("out");
     cta.hidden = false;
-    cta.classList.remove("pop", "bump");
+    cta.classList.remove("pop", "bump", "out");
     void cta.offsetWidth;
     cta.classList.add(fresh ? "pop" : "bump");
     later();
   }
   // The card stays while you play, and slides away a while after your last shot.
   let ctaT = 0;
-  const later = (ms = 9000) => {
+  const hideCta = () => {
     clearTimeout(ctaT);
-    ctaT = setTimeout(() => (cta.hidden = true), ms);
+    if (!cta || cta.hidden) return;
+    if (calm.matches) return void (cta.hidden = true);
+    cta.classList.add("out");
   };
-  cta?.addEventListener("mouseenter", () => clearTimeout(ctaT));
-  cta?.addEventListener("mouseleave", () => later(4000));
-  $("#pen-cta-x")?.addEventListener("click", () => {
-    clearTimeout(ctaT);
+  cta?.addEventListener("animationend", (e) => {
+    if (e.animationName !== "pcout") return;
+    cta.classList.remove("out");
     cta.hidden = true;
   });
+  const later = (ms = 5000) => {
+    clearTimeout(ctaT);
+    ctaT = setTimeout(hideCta, ms);
+  };
+  cta?.addEventListener("mouseenter", () => clearTimeout(ctaT));
+  cta?.addEventListener("mouseleave", () => later(2500));
+  $("#pen-cta-x")?.addEventListener("click", hideCta);
 
   // The penalty box is drawn in perspective; set the ball on the projected spot.
   const box = $("#pbox");
@@ -2189,44 +2199,103 @@ function penalties() {
   addEventListener("resize", placeBall);
   document.fonts?.ready.then(placeBall);
 
-  async function shoot(z) {
+  // The aim follows your pointer: a small target, pink when you're flirting with the woodwork.
+  const aimEl = $("#aim");
+  const pwOf = () => goal.querySelector(".bar").offsetHeight;
+  const edge = (ax, ay, w, pw) => ax <= pw * 1.9 || ax >= w - pw * 1.9 || ay <= pw * 1.9;
+  goal.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType !== "mouse" || !aimEl) return;
+    const gr = goal.getBoundingClientRect();
+    const ax = ev.clientX - gr.left;
+    const ay = ev.clientY - gr.top;
+    aimEl.style.setProperty("--ax", `${ax}px`);
+    aimEl.style.setProperty("--ay", `${ay}px`);
+    aimEl.classList.toggle("risky", edge(ax, ay, gr.width, pwOf()));
+    goal.classList.add("aiming");
+  });
+  goal.addEventListener("pointerleave", () => goal.classList.remove("aiming"));
+
+  // aim: the point you clicked (null from the keyboard, which aims at the zone).
+  async function shoot(z, aim) {
     if (busy) return;
     busy = true;
     pitch();
     goal.classList.add("busy");
     box?.classList.add("kicked");
-    const row = z < 3 ? 0 : 1;
-    const col = z % 3;
-    const k = guess();
-    // The ball always goes where you aim. Only the keeper can stop it.
-    const outcome = Math.random() < saveChance(k, col, row) ? "save" : "goal";
-    st.cols[col]++;
-    st.hist = [...st.hist, z].slice(-12);
-
-    const zone = goal.querySelector(`[data-z="${z}"]`);
-    const zr = zone.getBoundingClientRect();
     const gr = goal.getBoundingClientRect();
-    let [tx, ty] = mid(zone);
-    tx += col === 0 ? -zr.width * 0.2 : col === 2 ? zr.width * 0.2 : 0;
-    ty += row === 0 ? -zr.height * 0.18 : zr.height * 0.14;
+    const w = gr.width;
+    const h = gr.height;
+    const pw = pwOf();
+    let ax, ay;
+    if (aim) [ax, ay] = [aim[0] - gr.left, aim[1] - gr.top];
+    else {
+      const zr = goal.querySelector(`[data-z="${z}"]`).getBoundingClientRect();
+      const c = z % 3;
+      ax = zr.left + zr.width / 2 - gr.left + (c === 0 ? -zr.width * 0.2 : c === 2 ? zr.width * 0.2 : 0);
+      ay = zr.top + zr.height / 2 - gr.top + (z < 3 ? -zr.height * 0.18 : zr.height * 0.14);
+    }
+    const col = ax < w / 3 ? 0 : ax < (2 * w) / 3 ? 1 : 2;
+    const row = ay < h / 2 ? 0 : 1;
+    const k = guess();
+
+    // On the woodwork it rings off the frame; just inside it, now and then. Otherwise only the keeper stops it.
+    const onFrame = ax <= pw * 1.05 || ax >= w - pw * 1.05 || ay <= pw * 1.05;
+    const wood = onFrame || (aim && edge(ax, ay, w, pw) && Math.random() < 0.35);
+    const sideX = ax < w / 2 ? pw / 2 : w - pw / 2;
+    const postHit = wood && (ax <= pw * 1.9 || ax >= w - pw * 1.9);
+    // Tucked right into a corner is hard to reach, even when the keeper guesses right.
+    const ex = Math.abs(ax - w / 2) / (w / 2);
+    const ey = (h - ay) / h;
+    const tuck = ex > 0.78 && ey > 0.62 ? 0.55 : ex > 0.82 ? 0.8 : 1;
+    const outcome = wood ? (postHit ? "post" : "bar") : Math.random() < saveChance(k, col, row) * tuck ? "save" : "goal";
+    st.cols[col]++;
+    st.hist = [...st.hist, row * 3 + col].slice(-12);
+
+    let tx, ty;
+    if (outcome === "post") [tx, ty] = [sideX, Math.min(Math.max(ay, pw * 1.5), h - 12)];
+    else if (outcome === "bar") [tx, ty] = [Math.min(Math.max(ax, pw * 2), w - pw * 2), pw / 2];
+    else [tx, ty] = [Math.min(Math.max(ax, pw * 1.6), w - pw * 1.6), Math.min(Math.max(ay, pw * 1.6), h - 12)];
+    tx += gr.left;
+    ty += gr.top;
     const [bx, by] = mid(ball);
     const dx = tx - bx;
     const dy = ty - by;
 
     keeper.classList.remove("idle");
-    // On a save from one side off, the keeper stretches across towards the ball.
-    const reach = outcome === "save" && k.col !== col ? (col - k.col) * gr.width * 0.13 : 0;
-    const kx = (k.col - 1) * gr.width * 0.3 + reach;
-    const ky = k.row === 0 ? -gr.height * 0.34 : -gr.height * 0.03;
-    keeper.style.transform = `translate(calc(-50% + ${kx}px), ${ky}px) rotate(${k.col === 0 ? -72 : k.col === 2 ? 72 : 0}deg)`;
+    const kh = keeper.offsetHeight;
+    const tilt = (c) => (c === 0 ? -72 : c === 2 ? 72 : 0);
+    let kx, ky, kr;
+    if (outcome === "save") {
+      // It gets a glove to the ball.
+      kx = tx - (gr.left + w / 2);
+      ky = Math.min(0, ty - (gr.bottom - kh / 2));
+      kr = tilt(col);
+    } else {
+      kx = (k.col - 1) * w * 0.3;
+      ky = k.row === 0 ? -h * 0.34 : -h * 0.03;
+      kr = tilt(k.col);
+      // Right way but beaten: it dives short of the ball.
+      if (outcome === "goal" && k.col === col && col !== 1) kx = tx - (gr.left + w / 2) - Math.sign(col - 1) * w * 0.14;
+    }
+    keeper.style.transform = `translate(calc(-50% + ${kx}px), ${ky}px) rotate(${kr}deg)`;
 
+    const at = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     if (!calm.matches) {
-      const flight = ball.animate(
-        [{ transform: "translate(-50%, -50%) scale(1) rotate(0deg)" }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55) rotate(620deg)` }],
-        { duration: 470, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" },
-      );
+      const flight = ball.animate([{ transform: "translate(-50%, -50%) scale(1) rotate(0deg)" }, { transform: `${at} scale(.5) rotate(620deg)` }], {
+        duration: 460,
+        easing: "cubic-bezier(.2,.7,.3,1)",
+        fill: "forwards",
+      });
       await flight.finished.catch(() => {});
     }
+    // Every shot ends the same way: the ball carries on up and fades out.
+    const away = (x, y, s, ms) =>
+      calm.matches ||
+      ball.animate([{ transform: `${at} scale(.5)`, opacity: 1 }, { transform: `translate(calc(-50% + ${dx + x}px), calc(-50% + ${dy + y}px)) scale(${s}) rotate(900deg)`, opacity: 0 }], {
+        duration: ms,
+        easing: "ease-out",
+        fill: "forwards",
+      });
 
     if (outcome === "goal") {
       st.you++;
@@ -2246,22 +2315,26 @@ function penalties() {
         goal.appendChild(rp);
         setTimeout(() => rp.remove(), 1100);
       }
+      away(0, -h * 0.06, 0.25, 420);
       stamp(goal, GOAL_STAMP, "mid");
       confetti(tx, ty, 20, 1.1);
       crowdDoes(crowd, "wave", 2300);
     } else if (outcome === "save") {
       st.keeper++;
       st.run = 0;
+      away((col === 0 ? -1 : col === 2 ? 1 : Math.random() < 0.5 ? -1 : 1) * w * 0.1, -h * 0.45, 0.3, 520);
       stamp(goal, SAVED_STAMP, "mid");
       crowdDoes(crowd, "groan", 900);
-      if (!calm.matches) {
-        // Parried: it drops in front of the keeper and rolls back towards you, inside the posts.
-        const away = (col === 1 ? (Math.random() < 0.5 ? -1 : 1) : col === 0 ? 1 : -1) * gr.width * 0.08;
-        ball.animate(
-          [{ transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 1 }, { transform: `translate(calc(-50% + ${dx + away}px), calc(-50% + ${dy * 0.25}px)) scale(.8) rotate(-300deg)`, opacity: 0 }],
-          { duration: 650, easing: "ease-out", fill: "forwards" },
-        );
-      }
+    } else {
+      st.run = 0;
+      const post = goal.querySelector(outcome === "bar" ? ".bar" : tx - gr.left < w / 2 ? ".post.l" : ".post.r");
+      post.classList.remove("hit");
+      void post.offsetWidth;
+      post.classList.add("hit");
+      if (outcome === "post") away((tx - gr.left < w / 2 ? -1 : 1) * w * 0.12, -h * 0.4, 0.3, 520);
+      else away((Math.random() - 0.5) * w * 0.1, -h * 0.5, 0.28, 520);
+      stamp(goal, outcome === "bar" ? BAR_STAMP : POST_STAMP, "mid");
+      crowdDoes(crowd, "groan", 900);
     }
     keep();
     show();
@@ -2279,7 +2352,8 @@ function penalties() {
 
   goal.addEventListener("click", (ev) => {
     const b = ev.target.closest(".zone");
-    if (b) shoot(Number(b.dataset.z));
+    // A real click aims at the exact point; Enter or Space on a zone aims at that zone.
+    if (b) shoot(Number(b.dataset.z), ev.detail ? [ev.clientX, ev.clientY] : null);
   });
   $("#pen-reset")?.addEventListener("click", () => {
     if (busy) return;
