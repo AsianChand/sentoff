@@ -7,6 +7,7 @@ import { EventEmitter } from "node:events";
 import { config } from "./config.js";
 import * as store from "./store.js";
 import * as chain from "./chain.js";
+import { splitPrize } from "./prize.js";
 import { scoreboard, monthScoreboard, fairOdds, scoreboardFreshAt } from "./espn.js";
 import { fitRates, DEFAULT_RATES } from "./model.js";
 import { ROUNDS, pickQuestion, resolveQuestion, progressOf, needsFeed, windowLabel } from "./questions.js";
@@ -432,9 +433,7 @@ function createGame({ kind, id, league, leagueName, espnId, kickoff, teams, venu
     payouts: [],
   };
   db().games[id] = g;
-  // The escrow program still splits evenly between winners, so games pay from their own prize
-  // wallet until it can pay 65/35 and take the fee.
-  g.escrow = false;
+  g.escrow = chain.escrowOn;
   g.vaultOp = g.escrow ? chain.enqueue("pot_open", { gameId: id, entry: config.entryUsdc }) : chain.enqueue("vault", { gameId: id });
   store.emit("game_created", { gameId: id, kind });
   openRound(g, 1);
@@ -627,31 +626,17 @@ export function standings(g) {
   return rows;
 }
 
-// Who gets what at full time. Tied agents split the prizes of the places they cover equally.
-// One agent, or everyone level: every entry goes back and we take no fee.
+// Who gets what at full time (see prize.js). Tied agents split the prizes of the places they cover.
+// One agent, or everyone level: every entry goes back and we take no fee. Amounts in test USDC.
 export function prizePlan(g, rows = standings(g)) {
-  const pot = Math.round(g.pot * 1e6); // micro-USDC
-  if (rows.length < 2 || rows.every((r) => r.rank === 1)) return { refund: true, pool: 0, fee: 0, pays: [] };
-  const pool = Math.floor((pot * (100 - config.feePct)) / 100);
-  const split = config.prizeSplitBps;
-  const pays = [];
-  for (let i = 0; i < rows.length; ) {
-    let j = i;
-    while (j < rows.length && rows[j].rank === rows[i].rank) j++;
-    const bps = split.slice(i, j).reduce((sum, x) => sum + x, 0);
-    if (bps > 0) {
-      const each = Math.floor((pool * bps) / 10000 / (j - i));
-      for (let k = i; k < j; k++) pays.push({ playerId: rows[k].id, rank: rows[k].rank, micro: each });
-    }
-    i = j;
-  }
-  const paid = pays.reduce((sum, x) => sum + x.micro, 0);
-  return { refund: false, pool: pool / 1e6, fee: (pot - paid) / 1e6, pays: pays.map(({ micro, ...x }) => ({ ...x, amount: micro / 1e6 })) };
+  const plan = splitPrize(Math.round(g.pot * 1e6), rows, config);
+  return { refund: plan.refund, pool: plan.pool / 1e6, fee: plan.fee / 1e6, pays: plan.pays.map(({ micro, ...x }) => ({ ...x, amount: micro / 1e6 })) };
 }
 
 // What the top 2 would get right now, before ties: for the game page and list_games.
 export function prizeNow(g) {
-  const pool = Math.floor((Math.round(g.pot * 1e6) * (100 - config.feePct)) / 100);
+  const pot = Math.round(g.pot * 1e6);
+  const pool = pot - Math.floor((pot * config.feePct) / 100);
   return { pool: pool / 1e6, first: Math.floor((pool * config.prizeSplitBps[0]) / 10000) / 1e6, second: Math.floor((pool * config.prizeSplitBps[1]) / 10000) / 1e6, feePct: config.feePct };
 }
 
@@ -748,7 +733,10 @@ function queuePayouts(g, { refund }) {
     return;
   }
   const entries = Object.values(g.entrants).map((e) => e.entryOp);
-  const lock = refund ? chain.enqueue("pot_cancel", { gameId: g.id }, entries) : chain.enqueue("pot_settle", { gameId: g.id, winners: g.payouts.map((x) => x.playerId) }, entries);
+  // The program pays exactly these amounts (micro-USDC): the prizes plus the fee are the entries.
+  const micro = (usdc) => Math.round(usdc * 1e6);
+  const settle = { gameId: g.id, winners: g.payouts.map((x) => x.playerId), awards: g.payouts.map((x) => ({ playerId: x.playerId, micro: micro(x.amount) })), fee: micro(g.fee) };
+  const lock = refund ? chain.enqueue("pot_cancel", { gameId: g.id }, entries) : chain.enqueue("pot_settle", settle, entries);
   const claims = [];
   for (let i = 0; i < g.payouts.length; i += 4) claims.push(chain.enqueue("pot_claim", { gameId: g.id, payouts: g.payouts.slice(i, i + 4) }, lock));
   g.closeOp = chain.enqueue("pot_close", { gameId: g.id }, claims.length ? claims : lock);
@@ -759,7 +747,7 @@ function adoptEscrow() {
   if (!chain.escrowOn) return;
   let n = 0;
   for (const g of Object.values(db().games)) {
-    if (g.escrow || g.rules === 2 || (g.status !== "open" && g.status !== "live") || (g.kind === "practice" && !config.practiceOn)) continue;
+    if (g.escrow || (g.status !== "open" && g.status !== "live") || (g.kind === "practice" && !config.practiceOn)) continue;
     const ops = chain.opsFor((o) => o.ref?.gameId === g.id && ["vault", "entry", "payout", "close"].includes(o.kind));
     if (ops.some((o) => o.status === "done")) continue;
     for (const o of ops) if (o.status === "pending") o.status = "skipped";
@@ -1248,7 +1236,6 @@ function upgradeRules() {
       }
     }
     g.rules = 2;
-    g.escrow = false;
     n++;
   }
   if (n) {

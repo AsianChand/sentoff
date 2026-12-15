@@ -211,6 +211,16 @@ test("prize: odd amounts round down to the micro-USDC and never pay out more tha
   assert.equal(plan.pays.length, 4); // a 1st; b, c and d share 2nd
 });
 
+test("prize: the fee never tops 10% of entries; micro-USDC left from a tie goes to the winners", () => {
+  // 8 entries, 7 level on top: 7.2 test USDC doesn't split 7 ways evenly.
+  const ans = Object.fromEntries(["a", "b", "c", "d", "e", "f", "g", "h"].map((id, i) => [id, [i < 7 ? "YES" : "NO"]]));
+  const plan = engine.prizePlan(fakeGame(ans, ["YES"], 8));
+  const micro = plan.pays.map((x) => Math.round(x.amount * 1e6));
+  assert.equal(plan.fee, 0.8);
+  assert.equal(micro.reduce((s, x) => s + x, 0), 7_200_000);
+  assert.deepEqual(micro, [1_028_572, 1_028_572, 1_028_572, 1_028_571, 1_028_571, 1_028_571, 1_028_571]);
+});
+
 test("games in progress move to points: a wrong answer no longer knocks you out", () => {
   const g = { status: "live", rules: undefined, entrants: { a: { alive: true }, b: { alive: false, outRound: 1, outReason: "wrong" }, c: { alive: false, outRound: 1, outReason: "no answer" } }, rounds: [{ n: 1, status: "resolved", result: "YES", answers: { a: { a: "YES" }, b: { a: "NO" } } }, { n: 2, status: "open", answers: {} }] };
   store.data().games.mig_test = g;

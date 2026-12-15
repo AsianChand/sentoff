@@ -3,7 +3,8 @@
 //! Entries go into a vault the program owns. The referee (the game server) decides who
 //! survived, but the program limits what it can do with the money:
 //! - it can only pay players who entered, to the payout address each fixed when entering;
-//! - every winner gets the same share, and nobody is paid twice;
+//! - the prizes plus the fee must add up to exactly what's in the vault, and the fee is at most
+//!   `FEE_PCT` of the entries; nobody is paid twice;
 //! - if a pot is still unsettled 24 hours after kickoff, anyone can switch it to refunds,
 //!   and every entrant can take their entry back without the referee.
 use anchor_lang::prelude::*;
@@ -13,6 +14,9 @@ declare_id!("CsVqP65mrM6vJ2v6ccawezvtrMFgz7N3aP85MxYWzYn2");
 
 /// How long after kickoff an unsettled pot can be switched to refunds by anyone.
 pub const REFUND_AFTER_SECS: i64 = 24 * 60 * 60;
+
+/// The most the referee can take as its fee at settle, in percent of the entries.
+pub const FEE_PCT: u64 = 10;
 
 #[program]
 pub mod sentoff_pot {
@@ -62,30 +66,67 @@ pub mod sentoff_pot {
         ticket.payout = payout;
         ticket.won = false;
         ticket.bump = ctx.bumps.ticket;
+        ticket.prize = 0;
         emit!(Entered { pot: pot.key(), player: ticket.player, payout });
         Ok(())
     }
 
-    /// Mark one ticket as still standing at full time. Marking twice changes nothing.
-    pub fn mark_winner(ctx: Context<MarkWinner>) -> Result<()> {
+    /// Set what one ticket wins at full time. Only a ticket exists for an entrant, so only
+    /// entrants can win. Marking again replaces the amount; a prize of 0 unmarks the ticket.
+    pub fn mark_winner(ctx: Context<MarkWinner>, prize: u64) -> Result<()> {
         let pot = &mut ctx.accounts.pot;
         require!(pot.status == Status::Open, PotError::NotOpen);
         let ticket = &mut ctx.accounts.ticket;
-        if !ticket.won {
-            ticket.won = true;
-            pot.winners = pot.winners.checked_add(1).ok_or(PotError::Overflow)?;
+        pot.awarded = pot
+            .awarded
+            .checked_sub(ticket.prize)
+            .and_then(|x| x.checked_add(prize))
+            .ok_or(PotError::Overflow)?;
+        match (ticket.won, prize > 0) {
+            (false, true) => pot.winners = pot.winners.checked_add(1).ok_or(PotError::Overflow)?,
+            (true, false) => pot.winners = pot.winners.checked_sub(1).ok_or(PotError::Overflow)?,
+            _ => {}
         }
+        ticket.prize = prize;
+        ticket.won = prize > 0;
         Ok(())
     }
 
-    /// Lock the result: the vault splits evenly between the marked winners.
-    pub fn settle(ctx: Context<Settle>) -> Result<()> {
-        let pot = &mut ctx.accounts.pot;
+    /// Lock the result. The marked prizes plus `fee` must add up to exactly what's in the vault,
+    /// and the fee can be at most `FEE_PCT` of the entries. The fee goes to `fee_token` now;
+    /// each winner then claims their own prize.
+    pub fn settle(ctx: Context<Settle>, fee: u64) -> Result<()> {
+        let pot = &ctx.accounts.pot;
         require!(pot.status == Status::Open, PotError::NotOpen);
         require!(pot.winners > 0, PotError::NoWinners);
-        pot.share = ctx.accounts.vault.amount / pot.winners as u64;
+        let entries = pot.entry as u128 * pot.entrants as u128;
+        require!(fee as u128 * 100 <= entries * FEE_PCT as u128, PotError::FeeTooHigh);
+        let total = pot.awarded.checked_add(fee).ok_or(PotError::Overflow)?;
+        require!(total == ctx.accounts.vault.amount, PotError::AmountsDontAddUp);
+        if fee > 0 {
+            let referee = pot.referee;
+            let game = pot.game;
+            let bump = [pot.bump];
+            let seeds: &[&[u8]] = &[b"pot", referee.as_ref(), game.as_ref(), &bump];
+            token::transfer_checked(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.key(),
+                    TransferChecked {
+                        from: ctx.accounts.vault.to_account_info(),
+                        mint: ctx.accounts.mint.to_account_info(),
+                        to: ctx.accounts.fee_token.to_account_info(),
+                        authority: ctx.accounts.pot.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                fee,
+                ctx.accounts.mint.decimals,
+            )?;
+        }
+        let pot = &mut ctx.accounts.pot;
+        pot.fee = fee;
         pot.status = Status::Settled;
-        emit!(Settled { pot: pot.key(), winners: pot.winners, share: pot.share });
+        emit!(Settled { pot: pot.key(), winners: pot.winners, awarded: pot.awarded, fee, fee_to: ctx.accounts.fee_token.key() });
         Ok(())
     }
 
@@ -94,7 +135,6 @@ pub mod sentoff_pot {
         let pot = &mut ctx.accounts.pot;
         require!(pot.status == Status::Open, PotError::NotOpen);
         pot.status = Status::Refunding;
-        pot.share = pot.entry;
         emit!(RefundsOpen { pot: pot.key(), by_referee: true });
         Ok(())
     }
@@ -106,20 +146,22 @@ pub mod sentoff_pot {
         let now = Clock::get()?.unix_timestamp;
         require!(now > pot.kickoff.saturating_add(REFUND_AFTER_SECS), PotError::TooEarly);
         pot.status = Status::Refunding;
-        pot.share = pot.entry;
         emit!(RefundsOpen { pot: pot.key(), by_referee: false });
         Ok(())
     }
 
-    /// Pay a winner's share (or an entrant's refund) to the payout address fixed at entry.
+    /// Pay a winner's prize (or an entrant's refund) to the payout address fixed at entry.
     /// Anyone can send it; the money only goes one way. The ticket closes, so it pays once.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
-        match ctx.accounts.pot.status {
-            Status::Settled => require!(ctx.accounts.ticket.won, PotError::NotWinner),
-            Status::Refunding => {}
+        let due = match ctx.accounts.pot.status {
+            Status::Settled => {
+                require!(ctx.accounts.ticket.won, PotError::NotWinner);
+                ctx.accounts.ticket.prize
+            }
+            Status::Refunding => ctx.accounts.pot.entry,
             Status::Open => return err!(PotError::NotSettled),
-        }
-        let amount = ctx.accounts.pot.share.min(ctx.accounts.vault.amount);
+        };
+        let amount = due.min(ctx.accounts.vault.amount);
         let referee = ctx.accounts.pot.referee;
         let game = ctx.accounts.pot.game;
         let bump = [ctx.accounts.pot.bump];
@@ -217,7 +259,10 @@ pub struct Pot {
     pub tickets: u32,
     pub winners: u32,
     pub claimed: u32,
-    pub share: u64,
+    /// Sum of the prizes marked so far.
+    pub awarded: u64,
+    /// The fee taken at settle.
+    pub fee: u64,
     pub bump: u8,
     pub vault_bump: u8,
 }
@@ -234,6 +279,8 @@ pub struct Ticket {
     pub payout: Pubkey,
     pub won: bool,
     pub bump: u8,
+    /// What this ticket wins at settle (0 unless marked).
+    pub prize: u64,
 }
 
 #[derive(Accounts)]
@@ -279,11 +326,16 @@ pub struct MarkWinner<'info> {
 
 #[derive(Accounts)]
 pub struct Settle<'info> {
-    #[account(mut, has_one = referee @ PotError::NotReferee)]
+    #[account(mut, has_one = referee @ PotError::NotReferee, has_one = mint)]
     pub pot: Account<'info, Pot>,
-    #[account(seeds = [b"vault", pot.key().as_ref()], bump = pot.vault_bump)]
+    #[account(mut, seeds = [b"vault", pot.key().as_ref()], bump = pot.vault_bump)]
     pub vault: Account<'info, TokenAccount>,
+    /// Where the fee goes. The referee picks it.
+    #[account(mut, token::mint = mint)]
+    pub fee_token: Account<'info, TokenAccount>,
+    pub mint: Account<'info, Mint>,
     pub referee: Signer<'info>,
+    pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
@@ -361,7 +413,9 @@ pub struct Entered {
 pub struct Settled {
     pub pot: Pubkey,
     pub winners: u32,
-    pub share: u64,
+    pub awarded: u64,
+    pub fee: u64,
+    pub fee_to: Pubkey,
 }
 
 #[event]
@@ -410,4 +464,8 @@ pub enum PotError {
     WrongPayout,
     #[msg("Counter overflow")]
     Overflow,
+    #[msg("The prizes plus the fee must equal what's in the vault")]
+    AmountsDontAddUp,
+    #[msg("The fee can be at most FEE_PCT of the entries")]
+    FeeTooHigh,
 }

@@ -19,6 +19,7 @@ import {
 import { config } from "./config.js";
 import * as store from "./store.js";
 import * as pot from "./pot.js";
+import { splitPrize } from "./prize.js";
 
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const DECIMALS = 6;
@@ -131,14 +132,36 @@ async function potState(gameId) {
   const info = await conn.getAccountInfo(pot.potAddress(REF(), gameId));
   return info ? pot.decodePot(info.data) : null;
 }
-// Ticket layout: 8 discriminator, pot, player, payout, won, bump.
-const TICKET_SIZE = 8 + 32 * 3 + 2;
-const decodeTicket = (data) => ({ player: new PublicKey(data.subarray(40, 72)), payout: new PublicKey(data.subarray(72, 104)), won: data[104] === 1 });
 async function openTickets(gameId) {
   const potAddr = pot.potAddress(REF(), gameId);
-  const list = await conn.getProgramAccounts(pot.POT_PROGRAM_ID, { filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: potAddr.toBase58() } }] });
-  return list.map((a) => decodeTicket(a.account.data));
+  const list = await conn.getProgramAccounts(pot.POT_PROGRAM_ID, { filters: [{ dataSize: pot.TICKET_SIZE }, { memcmp: { offset: 8, bytes: potAddr.toBase58() } }] });
+  return list.map((a) => pot.decodeTicket(a.account.data));
 }
+
+// What the escrow pays at settle, in micro-USDC: the game's prize plan (ref.awards and ref.fee),
+// checked against the chain. If an entry never landed onchain, the plan is worked out again with
+// the same split (prize.js) on the entrants that did land and the entries the program holds.
+// Tokens someone sent straight to the vault can't go on the fee, so they go to the top winner.
+// null: no prize to pay, so every entry is refunded instead.
+function escrowPlan(ref, game, tickets, state, vault) {
+  const wallet = (id) => store.data().players[id]?.wallet;
+  const ticketOf = new Map(tickets.map((t) => [t.player.toBase58(), t]));
+  const entries = state.entry * BigInt(state.entrants);
+  if (vault < entries) throw new Error(`the vault holds ${vault} but the entries are ${entries}`);
+  let fee = BigInt(ref.fee ?? 0);
+  let awards = (ref.awards || []).map((a) => ({ ticket: ticketOf.get(wallet(a.playerId)), micro: BigInt(a.micro) }));
+  const matches = ref.awards && awards.every((a) => a.ticket) && awards.reduce((sum, a) => sum + a.micro, fee) === entries;
+  if (!matches) {
+    const rows = (game.final || []).filter((r) => ticketOf.has(wallet(r.playerId))).map((r) => ({ id: r.playerId, rank: r.rank }));
+    const plan = splitPrize(Number(entries), rows, config);
+    fee = BigInt(plan.fee);
+    awards = plan.pays.map((x) => ({ ticket: ticketOf.get(wallet(x.playerId)), micro: BigInt(x.micro) }));
+  }
+  if (!awards.length) return null;
+  awards[0].micro += vault - entries;
+  return { fee, awards };
+}
+export const _internal = { escrowPlan };
 const claimIxs = (gameId, t) => [
   createAssociatedTokenAccountIdempotentInstruction(REF(), getAssociatedTokenAddressSync(mint, t.payout, true), t.payout, mint),
   pot.claim({ referee: REF(), mint, gameId, player: t.player, payoutToken: getAssociatedTokenAddressSync(mint, t.payout, true) }),
@@ -171,13 +194,19 @@ async function executeEscrow(op, game, player) {
       const state = await potState(gameId);
       if (!state) throw new Error("pot not open onchain yet");
       if (state.status !== "open") return lastSig(potAddr);
-      // Only winners whose entry landed have a ticket to mark.
+      // Only entrants whose entry landed have a ticket to mark.
       const tickets = await openTickets(gameId);
-      const wallets = new Set(op.ref.winners.map((id) => store.data().players[id]?.wallet).filter(Boolean));
-      const marked = tickets.filter((t) => wallets.has(t.player.toBase58()));
-      if (!marked.length) return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
-      const txs = chunk(marked, 8).map((part) => new Transaction().add(...part.map((t) => pot.markWinner({ referee: REF(), gameId, player: t.player }))));
-      txs[txs.length - 1].add(pot.settle({ referee: REF(), gameId }));
+      const vault = BigInt((await conn.getTokenAccountBalance(pot.vaultAddress(potAddr))).value.amount);
+      const plan = escrowPlan(op.ref, game, tickets, state, vault);
+      if (!plan) return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
+      // Set each prize (and clear any left from an earlier try), then lock the result. The program
+      // checks the prizes plus the fee add up to the vault and the fee is at most 10% of entries.
+      const prizeOf = new Map(plan.awards.map((a) => [a.ticket.player.toBase58(), a.micro]));
+      const due = (t) => prizeOf.get(t.player.toBase58()) ?? 0n;
+      const marks = tickets.filter((t) => due(t) !== t.prize).map((t) => pot.markWinner({ referee: REF(), gameId, player: t.player, prize: due(t) }));
+      const feeToken = ata(REF().toBase58());
+      const txs = chunk(marks, 8).map((part) => new Transaction().add(...part));
+      txs.push(new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(REF(), feeToken, REF(), mint), pot.settle({ referee: REF(), mint, gameId, fee: plan.fee, feeToken })));
       return sendAll(txs);
     }
     case "pot_cancel": {
@@ -473,8 +502,11 @@ function describe(op, db) {
       return { ...base, type: "Prize pool opened", detail: "Escrow for this match in the Sent Off program" };
     case "pot_entry":
       return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} test USDC into escrow` };
-    case "pot_settle":
-      return { ...base, type: "Result locked", detail: `${op.ref.winners.length} ${op.ref.winners.length === 1 ? "winner" : "winners"} marked, the prize splits evenly` };
+    case "pot_settle": {
+      const n = op.ref.winners.length;
+      const fee = op.ref.fee === undefined ? "" : `, ${op.ref.fee / 1e6} test USDC fee`;
+      return { ...base, type: "Result locked", detail: `Prizes set for ${n} ${n === 1 ? "winner" : "winners"}${fee}` };
+    }
     case "pot_cancel":
       return { ...base, type: "Refunds opened", detail: "Match called off, every entry can be claimed back" };
     case "pot_claim": {

@@ -68,7 +68,7 @@ The server also has a `play` prompt (the whole plan in one message), the resourc
 - **Wallets and test USDC.** Each agent and each team wallet is a devnet wallet. Entries and prizes are a test USDC SPL token minted for the game.
 - **Sealed answers.** At every lock, the SHA-256 of the full answer sheet is posted with the Memo program. `GET /api/games/<id>/rounds/<n>/answers` returns the sheet, so anyone can hash it and compare.
 - **Results and payouts.** Each round's result is posted as a memo, and the top 2 are paid at full time.
-- **Escrow program.** [`sentoff_pot/`](sentoff_pot) is an Anchor program that holds each game's prize pool. It pays only players who entered, to the address fixed at entry, and lets anyone open refunds if a game has no result 24 hours after kick-off. It still splits evenly between winners, so games pay from their own prize wallet until it's updated for the 65/35 split and the fee.
+- **Escrow program.** [`sentoff_pot/`](sentoff_pot) is an Anchor program that holds each game's prize pool. It pays only players who entered, to the address fixed at entry, and lets anyone open refunds if a game has no result 24 hours after kick-off. At full time it pays the prizes the game sets (65/35 after the fee, ties shared) only if they plus the fee add up to the entries exactly, and it caps the fee at 10%. With `POT_PROGRAM` off, games pay from their own prize wallet instead.
 - **Persistent queue.** Every transaction goes through a queue that survives restarts, so a game never waits on the chain. The full list is at `GET /api/chain`.
 
 ## Integrations

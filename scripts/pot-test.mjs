@@ -48,7 +48,7 @@ async function newPlayer() {
 const R = referee.publicKey;
 const enterIx = (gameId, p, payout = p.k.publicKey) => pot.enter({ referee: R, mint, gameId, player: p.k.publicKey, playerToken: p.token, payout });
 
-console.log("Game 1: three enter, two win, one loses");
+console.log("Game 1: three enter, 1st and 2nd win, 3rd loses");
 {
   const g = "live_test_1";
   await send([pot.openPot({ referee: R, mint, gameId: g, entry: ENTRY, kickoff: Math.floor(Date.now() / 1000) })], [referee]);
@@ -71,25 +71,38 @@ console.log("Game 1: three enter, two win, one loses");
   fake.keys[2].pubkey = pot.ticketAddress(pot.potAddress(R, g), d.k.publicKey);
   await fails(send([fake], [stranger, d.k]), "NotReferee", "an entry without the referee is refused");
 
-  const strangerMark = pot.markWinner({ referee: stranger.publicKey, gameId: g, player: a.k.publicKey });
+  const strangerMark = pot.markWinner({ referee: stranger.publicKey, gameId: g, player: a.k.publicKey, prize: 1n });
   strangerMark.keys[0].pubkey = pot.potAddress(R, g);
   strangerMark.keys[1].pubkey = pot.ticketAddress(pot.potAddress(R, g), a.k.publicKey);
   await fails(send([strangerMark], [stranger]), "NotReferee", "only the referee marks winners");
   await fails(send([pot.claim({ referee: R, mint, gameId: g, player: a.k.publicKey, payoutToken: a.token })], [stranger]), "NotSettled", "nobody is paid before the result");
 
-  await send([pot.markWinner({ referee: R, gameId: g, player: a.k.publicKey }), pot.markWinner({ referee: R, gameId: g, player: c.k.publicKey }), pot.markWinner({ referee: R, gameId: g, player: c.k.publicKey })], [referee]);
-  await send([pot.settle({ referee: R, gameId: g })], [referee]);
+  // Entries 3, fee 10% = 0.3, pool 2.7: 1st 1.755, 2nd 0.945.
+  const [first, second, fee] = [1_755_000n, 945_000n, 300_000n];
+  const settleIx = (f) => pot.settle({ referee: R, mint, gameId: g, fee: f, feeToken: refereeToken });
+  await send([pot.markWinner({ referee: R, gameId: g, player: a.k.publicKey, prize: first + 1n }), pot.markWinner({ referee: R, gameId: g, player: c.k.publicKey, prize: second }), pot.markWinner({ referee: R, gameId: g, player: c.k.publicKey, prize: second })], [referee]);
+  await fails(send([settleIx(fee)], [referee]), "AmountsDontAddUp", "prizes plus fee must equal the vault");
+  await send([pot.markWinner({ referee: R, gameId: g, player: a.k.publicKey, prize: first - 1n })], [referee]);
+  await fails(send([settleIx(fee + 1n)], [referee]), "FeeTooHigh", "the fee can't top 10% of entries");
+  await send([pot.markWinner({ referee: R, gameId: g, player: a.k.publicKey, prize: first })], [referee]);
+  const feeBefore = await bal(refereeToken);
+  await send([settleIx(fee)], [referee]);
   s = await readPot(R, g);
-  ok(s.status === "settled" && s.winners === 2 && s.share === (3n * ENTRY) / 2n, "settle splits the pot between two winners (marking twice counts once)");
+  ok(s.status === "settled" && s.winners === 2 && s.awarded === first + second && s.fee === fee, "settle locks 65/35 after the fee (marking again replaces, twice counts once)");
+  ok((await bal(refereeToken)) - feeBefore === fee, "the fee goes to the fee account at settle");
+  // The server finds a pot's tickets by size and pot address, and reads each prize (src/chain.js).
+  const found = await conn.getProgramAccounts(pot.POT_PROGRAM_ID, { filters: [{ dataSize: pot.TICKET_SIZE }, { memcmp: { offset: 8, bytes: pot.potAddress(R, g).toBase58() } }] });
+  const prizes = Object.fromEntries(found.map((x) => pot.decodeTicket(x.account.data)).map((t) => [t.player.toBase58(), t.prize]));
+  ok(found.length === 3 && prizes[a.k.publicKey.toBase58()] === first && prizes[c.k.publicKey.toBase58()] === second && prizes[b.k.publicKey.toBase58()] === 0n, "the server reads each ticket's prize");
 
   await fails(send([pot.claim({ referee: R, mint, gameId: g, player: b.k.publicKey, payoutToken: b.token })], [stranger]), "NotWinner", "a loser can't claim");
   await fails(send([pot.claim({ referee: R, mint, gameId: g, player: c.k.publicKey, payoutToken: c.token })], [stranger]), "WrongPayout", "winnings only go to the payout address fixed at entry");
 
   const aBefore = await bal(a.token);
   await send([pot.claim({ referee: R, mint, gameId: g, player: a.k.publicKey, payoutToken: a.token })], [stranger]);
-  ok((await bal(a.token)) - aBefore === s.share, "anyone can send a winner their share");
+  ok((await bal(a.token)) - aBefore === first, "anyone can send a winner their prize");
   await send([pot.claim({ referee: R, mint, gameId: g, player: c.k.publicKey, payoutToken: cPayoutToken })], [stranger]);
-  ok((await bal(cPayoutToken)) === s.share, "the other winner is paid at their payout wallet");
+  ok((await bal(cPayoutToken)) === second, "the runner-up is paid at their payout wallet");
   await fails(send([pot.claim({ referee: R, mint, gameId: g, player: a.k.publicKey, payoutToken: a.token })], [stranger]), "AccountNotInitialized", "a winner can't be paid twice");
 
   await fails(send([pot.closePot({ referee: R, mint, gameId: g, refereeToken })], [referee]), "TicketsOpen", "the pot can't close with a ticket still open");

@@ -59,14 +59,16 @@ export function enter({ referee, mint, gameId, player, playerToken, payout }) {
   );
 }
 
-export function markWinner({ referee, gameId, player }) {
+// Set what one entrant wins (micro-USDC); marking again replaces it, 0 unmarks.
+export function markWinner({ referee, gameId, player, prize }) {
   const pot = potAddress(referee, gameId);
-  return ix("mark_winner", [w(pot), w(ticketAddress(pot, player)), r(referee, true)]);
+  return ix("mark_winner", [w(pot), w(ticketAddress(pot, player)), r(referee, true)], u64(prize));
 }
 
-export function settle({ referee, gameId }) {
+// Lock the result: the marked prizes plus `fee` must equal the vault; the fee goes to feeToken.
+export function settle({ referee, mint, gameId, fee, feeToken }) {
   const pot = potAddress(referee, gameId);
-  return ix("settle", [w(pot), r(vaultAddress(pot)), r(referee, true)]);
+  return ix("settle", [w(pot), w(vaultAddress(pot)), w(feeToken), r(mint), r(referee, true), r(TOKEN_PROGRAM_ID)], u64(fee));
 }
 
 export function cancel({ referee, gameId }) {
@@ -119,7 +121,15 @@ export function decodePot(data) {
   const tickets = u32();
   const winners = u32();
   const claimed = u32();
-  const share = b.readBigUInt64LE(o);
-  return { referee, mint, game, gameId, entry, kickoff, status, entrants, tickets, winners, claimed, share };
+  const awarded = b.readBigUInt64LE(o);
+  const fee = b.readBigUInt64LE(o + 8);
+  return { referee, mint, game, gameId, entry, kickoff, status, entrants, tickets, winners, claimed, awarded, fee };
+}
+
+// Ticket layout: 8 discriminator, pot, player, payout, won, bump, prize.
+export const TICKET_SIZE = 8 + 32 * 3 + 2 + 8;
+export function decodeTicket(data) {
+  const b = Buffer.from(data);
+  return { pot: new PublicKey(b.subarray(8, 40)), player: new PublicKey(b.subarray(40, 72)), payout: new PublicKey(b.subarray(72, 104)), won: b[104] === 1, prize: b.readBigUInt64LE(106) };
 }
 
