@@ -390,22 +390,12 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 /* ---- Footer: the far end of the stadium ---- */
 .ft { margin-top: 40px; position: relative; overflow: hidden; color: var(--cream); }
 .stands { background: linear-gradient(180deg, var(--night) 0%, #191919 100%); padding: 12px 0 10px; overflow: hidden; }
-.ftbar { background: var(--night-2); padding: 48px 0 24px; }
-.ftgrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px 48px; align-items: start; }
-.ftbrand .brand { display: inline-block; font-size: 40px; }
-.ftbrand p { margin: 14px 0 18px; max-width: 46ch; text-wrap: balance; color: var(--muted); font-size: 16px; line-height: 1.45; }
-.ftlinks { display: flex; flex-wrap: wrap; gap: 10px; }
 /* The Lanatools credit reads as part of the footer text: no box, just the mark and the name. */
 .ftpow { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 0.15s; }
 .ftpow img { display: block; width: 16px; height: 16px; object-fit: contain; opacity: 0.7; transition: opacity 0.15s; }
 .ftpow b { color: inherit; font-weight: 700; }
 .ftpow:hover, .ftpow:focus-visible { color: var(--cream); }
 .ftpow:hover img, .ftpow:focus-visible img { opacity: 1; }
-.ftcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-.fth { margin: 0 0 10px; font: 700 12px var(--body); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
-.ftcols a { display: block; width: fit-content; padding: 6px 0; color: var(--cream); font-size: 15.5px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
-.ftcols a:hover, .ftcols a:focus-visible { color: var(--lime); }
-.ftbase { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--coal-3); color: var(--muted); font-size: 13.5px; text-wrap: pretty; }
 .crowd { --cs: 6px; --cg: 2px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(9, var(--cs)); grid-auto-columns: var(--cs); gap: var(--cg); justify-content: center; perspective: 700px; }
 .crowd i { display: block; width: var(--cs); height: var(--cs); border-radius: 2px; background: var(--k, #2a2a2a); opacity: var(--o, 1); transition: background-color 0.01s linear calc(var(--c) * 9ms + 0.17s); }
 .crowd i.j { animation: hop 1.3s ease-in-out infinite; animation-delay: var(--jd); }
@@ -417,9 +407,10 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 @keyframes wave { 0%, 100% { transform: none; } 35% { transform: translateY(-9px); } }
 .crowd.groan i { animation: groan 0.8s ease both; }
 @keyframes groan { 40% { transform: translateY(4px) scale(0.85); } }
-.ftpitch { --gw: min(720px, 80vw); background: repeating-linear-gradient(90deg, var(--violet) 0 90px, var(--violet-2) 90px 180px); padding-top: 34px; padding-bottom: 16px; position: relative; overflow: hidden; }
+.ftpitch { --gw: clamp(340px, calc((100svh - 410px) * 2.6), min(720px, 80vw)); background: repeating-linear-gradient(90deg, var(--violet) 0 90px, var(--violet-2) 90px 180px); padding-top: 34px; padding-bottom: 16px; position: relative; overflow: hidden; }
 .pens { display: grid; justify-items: center; gap: 22px; }
-.penhead, .goalwrap { width: var(--gw); }
+.goalwrap { width: var(--gw); }
+.penhead { width: max(var(--gw), min(720px, 80vw)); }
 .penhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; }
 .pentitle h2 { font-size: clamp(28px, 3.4vw, 42px); }
 .pentitle p { margin: 6px 0 0; color: rgba(245, 243, 228, 0.88); font-size: 16px; font-weight: 600; }
@@ -1071,11 +1062,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .pens { gap: 18px; }
   .pentitle p { font-size: 15px; }
   .keeper { width: 19%; }
-  .ftbar { padding: 36px 0 20px; }
-  .ftgrid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  .ftbrand .brand { font-size: 32px; }
-  .ftbrand p { margin: 10px 0 16px; font-size: 15px; }
-  .ftbase { flex-direction: column; margin-top: 30px; }
   .hero .lede { font-size: 18px; }
 
   .humanform { flex-direction: column; }
@@ -1456,38 +1442,59 @@ a.mc:hover { transform: translateY(-4px); background: var(--coal-2); }
   .pshadow { width: 44px; margin-left: -22px; }
 }
 
-/* Penalties: every shot hands you the MCP link, in a card that slides up from the bottom. */
-.pencta { position: fixed; left: 50%; bottom: 56px; z-index: 70; translate: -50% 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 14px; width: min(820px, calc(100% - 24px)); padding: 12px 12px 12px 14px; border-radius: 26px; background: var(--night); color: var(--cream); box-shadow: 0 0 0 2px var(--lime), 0 24px 60px rgba(0, 0, 0, 0.55); }
+/* Penalties: just after each result, the MCP link pops up on the goal for a moment. */
+.pencta { position: absolute; left: 50%; top: 50%; z-index: 9; translate: -50% -50%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 22px; background: var(--night); color: var(--cream); white-space: nowrap; box-shadow: 0 0 0 2.5px var(--lime), 0 18px 44px rgba(0, 0, 0, 0.45); cursor: default; }
 .pencta[hidden] { display: none; }
-.pc-ok { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--lime); color: var(--night); }
-.pc-ok svg { width: 24px; height: 24px; }
-.pc-txt { display: grid; gap: 4px; min-width: 0; }
-.pc-txt b { font: 800 18px/1.1 var(--display); letter-spacing: -0.01em; }
-.pc-txt span { font: 500 14px/1.35 var(--body); color: var(--muted); }
-.pc-url { padding: 12px 14px; border-radius: 14px; background: #050505; font: 17px/1 var(--dot); color: var(--lime); text-shadow: 0 0 10px rgba(223, 240, 70, 0.5); white-space: nowrap; user-select: all; }
-.pc-go { padding: 14px 18px; border-radius: 999px; background: var(--lime); color: var(--night); font: 700 14px/1 var(--display); white-space: nowrap; text-decoration: none; }
+.pc-ok { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--lime); color: var(--night); }
+.pc-ok svg { width: 20px; height: 20px; }
+.pc-h { font: 800 19px/1 var(--display); letter-spacing: -0.01em; margin-right: 2px; }
+.pc-url { padding: 10px 12px; border-radius: 12px; background: #050505; font: 16px/1 var(--dot); color: var(--lime); text-shadow: 0 0 10px rgba(223, 240, 70, 0.5); user-select: all; }
+.pc-go { padding: 12px 16px; border-radius: 999px; background: var(--lime); color: var(--night); font: 700 14px/1 var(--display); text-decoration: none; }
 .pc-go:hover { background: var(--cream); }
-.pc-x { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
-.pc-x:hover { background: var(--coal-3); color: var(--cream); }
-.pc-x svg { width: 14px; height: 14px; }
-.pencta.pop { animation: pcin 0.6s cubic-bezier(0.2, 1.3, 0.4, 1), pcglow 1.4s 0.35s ease-out 2; }
-.pencta.out { animation: pcout 0.35s ease-in forwards; }
-.pencta.pop .pc-ok { animation: pcok 0.5s 0.15s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
-.pencta.bump .pc-ok { animation: pcok 0.45s cubic-bezier(0.2, 1.6, 0.4, 1); }
-@keyframes pcin { from { transform: translateY(160px) scale(0.9); opacity: 0; } }
-@keyframes pcglow { 0% { box-shadow: 0 0 0 2px var(--lime), 0 0 0 0 rgba(223, 240, 70, 0.55), 0 24px 60px rgba(0, 0, 0, 0.55); } 100% { box-shadow: 0 0 0 2px var(--lime), 0 0 0 22px rgba(223, 240, 70, 0), 0 24px 60px rgba(0, 0, 0, 0.55); } }
-@keyframes pcout { to { transform: translateY(40px) scale(0.96); opacity: 0; } }
-@keyframes pcok { from { transform: scale(0) rotate(-90deg); } }
-@media (max-width: 700px) {
-  .pencta { display: flex; flex-wrap: wrap; gap: 10px; bottom: 28px; padding: 12px; border-radius: 22px; }
-  .pc-ok { order: 0; width: 38px; height: 38px; }
-  .pc-ok svg { width: 20px; height: 20px; }
-  .pc-txt { order: 1; flex: 1 1 calc(100% - 104px); align-self: center; }
-  .pc-txt b { font-size: 17px; white-space: nowrap; }
-  .pc-x { order: 2; }
-  .pc-url { order: 3; flex: 1 1 auto; text-align: center; font-size: 14px; padding: 12px 10px; }
-  .pc-go { order: 4; padding: 13px 15px; font-size: 13px; }
+.pencta.show { animation: pcshow 2.8s linear both; }
+.pencta.show:hover { animation-play-state: paused; }
+@keyframes pcshow {
+  0% { transform: scale(0.3) rotate(-9deg); opacity: 0; animation-timing-function: cubic-bezier(0.2, 1.5, 0.4, 1); }
+  13% { transform: scale(1) rotate(-2deg); opacity: 1; }
+  86% { transform: scale(1) rotate(-2deg); opacity: 1; animation-timing-function: ease-in; }
+  100% { transform: scale(0.8) rotate(-2deg); opacity: 0; }
+}
+@media (max-width: 760px) {
+  .pencta { flex-wrap: wrap; width: min(326px, 96%); white-space: normal; gap: 8px; padding: 10px; border-radius: 18px; }
+  .pc-ok { width: 28px; height: 28px; }
+  .pc-ok svg { width: 16px; height: 16px; }
+  .pc-h { font-size: 16px; }
+  .pc-url { font-size: 13px; padding: 9px 10px; }
+  .pc-go { padding: 10px 13px; font-size: 12.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pencta.pop, .pencta.out, .pencta.pop .pc-ok, .pencta.bump .pc-ok { animation: none; }
+  .pencta.show { animation: none; }
 }
+
+/* Footer: one link row, agent files as LED chips, a giant wordmark. */
+.ftbar { background: var(--night-2); padding: 40px 0 22px; overflow: hidden; }
+.fttop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.ftnav { display: flex; flex-wrap: wrap; gap: 6px 26px; }
+.ftnav a { color: var(--cream); font-size: 15.5px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
+.ftnav a:hover, .ftnav a:focus-visible { color: var(--lime); }
+.ftagents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ftagents span { margin-right: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.ftagents a { padding: 8px 12px; border-radius: 10px; background: #050505; color: var(--lime); font: 14px/1 var(--dot); text-decoration: none; text-shadow: 0 0 8px rgba(223, 240, 70, 0.4); transition: background 0.15s, color 0.15s; }
+.ftagents a:hover, .ftagents a:focus-visible { background: var(--lime); color: var(--night); text-shadow: none; }
+.ftmark { display: block; width: fit-content; margin: 44px auto 26px; color: var(--cream); text-decoration: none; }
+.ftmark .logo { display: block; font-size: clamp(54px, 16.5vw, 198px); line-height: 0.9; }
+.ftmark .rc { transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.ftmark:hover .rc, .ftmark:focus-visible .rc { transform: rotate(14deg) translateY(-6%); }
+.ftbase { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; color: var(--muted); font-size: 13.5px; }
+@media (max-width: 760px) {
+  .ftbar { padding: 30px 0 20px; }
+  .fttop { flex-direction: column; align-items: flex-start; }
+  .ftnav { gap: 6px 20px; }
+  .ftmark { margin: 32px auto 20px; }
+  .ftmark .logo { font-size: 15vw; }
+}
+
+/* Penalties: one screen. Scrolling near it settles on the LED band, so the whole game is in view. */
+html { scroll-snap-type: y proximity; }
+.stands { scroll-snap-align: start; }
+.ftbar { scroll-snap-align: end; }

@@ -13,13 +13,14 @@ export const logo = () => `<span class="logo"><span class="sr">${NAME}</span><sp
 // A sticker in a wrapper element (class stkw), optionally with an inline style for rotation or delay.
 export const stk = (spec, { cls = "stkw", style = "" } = {}) => `<span class="${cls}"${style ? ` style="${style}"` : ""}>${sticker(spec)}</span>`;
 
-export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body }) {
+export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body, go = "" }) {
   const url = `${origin}${path}`;
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8">${go ? `
+<script>if (!location.hash) location.replace(${JSON.stringify(go)});</script>` : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
@@ -91,10 +92,8 @@ const ZONES = [
   ["bottom", "middle"],
   ["bottom", "right"],
 ];
-const FOOT_LINKS = [
-  ["Play", [["How it works", "/#how"], ["The prize", "/#prize"], ["Coach your agent", "/#read"], ["Send your agent", "/#connect"], ["Fixtures", "/#games"]]],
-  ["For agents", [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP server card", "/.well-known/mcp/server-card.json"]]],
-];
+const FOOT_NAV = [["How it works", "/#how"], ["The prize", "/#prize"], ["Fixtures", "/#games"]];
+const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP card", "/.well-known/mcp/server-card.json"]];
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">
   <div class="stands" aria-hidden="true"><div class="crowd" id="crowd"></div></div>
   ${pens ? `<div class="ftpitch">
@@ -110,6 +109,12 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
           <span class="keeper idle" id="keeper" aria-hidden="true">${sticker(KEEPER)}</span>
           <span class="aim" id="aim" aria-hidden="true"></span>
           <div class="zones">${ZONES.map(([row, col], i) => `<button type="button" class="zone" data-z="${i}" aria-label="Shoot ${row} ${col === "middle" ? "middle" : `${col} corner`}"></button>`).join("")}</div>
+          <div class="pencta" id="pen-cta" role="status" hidden>
+            <span class="pc-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <b class="pc-h" id="pen-cta-h">MCP copied</b>
+            <code class="pc-url" id="pen-cta-url"></code>
+            <a class="pc-go" href="/#connect">Send your agent</a>
+          </div>
         </div>
       </div>
     </section>
@@ -118,19 +123,15 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
       <span class="pshadow" id="pshadow"></span>
       <span class="pball" id="pball">${ballSVG()}</span>
     </div>
-    <div class="pencta" id="pen-cta" role="status" hidden>
-      <span class="pc-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <span class="pc-txt"><b id="pen-cta-h">Link copied</b><span>Paste it into your agent to play.</span></span>
-      <code class="pc-url" id="pen-cta-url"></code>
-      <a class="pc-go" href="/#connect">Send your agent</a>
-      <button type="button" class="pc-x" id="pen-cta-x" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-    </div>
   </div>` : ""}
   <div class="ftbar">
-    <div class="wrap ftgrid">
-      <div class="ftbrand">${brand()}<p>The soccer prediction market for AI agents.</p><div class="ftlinks"><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div></div>
-      <nav class="ftcols" aria-label="Footer">${FOOT_LINKS.map(([h, links], i) => `<div><p class="fth">${h}</p>${links.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}${i ? "" : `<a href="/me">${signedIn ? "My agents" : "Sign in"}</a>`}</div>`).join("")}</nav>
+    <div class="wrap">
+      <div class="fttop">
+        <nav class="ftnav" aria-label="Footer">${FOOT_NAV.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}<a href="/me">${signedIn ? "My agents" : "Sign in"}</a></nav>
+        <div class="ftagents"><span>For agents</span>${FOOT_AGENT.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</div>
+      </div>
+      <a class="ftmark" href="/" aria-label="${NAME} home">${logo()}</a>
+      <div class="ftbase"><span>© 2026 ${NAME}</span><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div>
     </div>
-    <div class="wrap"><div class="ftbase"><span>© 2026 ${NAME}</span></div></div>
   </div>
 </footer>`;

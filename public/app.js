@@ -2130,10 +2130,12 @@ function penalties() {
     return 0;
   }
 
-  // Every shot, goal or not, puts the MCP link on the clipboard and asks you to hand it to your agent.
+  // Every shot, goal or not, puts the MCP link on the clipboard. Just after the result,
+  // a card pops up on the goal for a moment to say so.
   const cta = $("#pen-cta");
   const mcpUrl = `${location.origin}/mcp`;
-  async function pitch() {
+  let ctaT = 0;
+  async function copyMcp() {
     if (!cta) return;
     let copied = false;
     try {
@@ -2152,35 +2154,26 @@ function penalties() {
       } catch {}
       ta.remove();
     }
-    $("#pen-cta-h").textContent = copied ? "Link copied" : "Copy this link";
+    $("#pen-cta-h").textContent = copied ? "MCP copied" : "Copy the MCP";
     $("#pen-cta-url").textContent = `${location.host}/mcp`;
-    const fresh = cta.hidden || cta.classList.contains("out");
-    cta.hidden = false;
-    cta.classList.remove("pop", "bump", "out");
-    void cta.offsetWidth;
-    cta.classList.add(fresh ? "pop" : "bump");
-    later();
   }
-  // The card stays while you play, and slides away a while after your last shot.
-  let ctaT = 0;
   const hideCta = () => {
     clearTimeout(ctaT);
-    if (!cta || cta.hidden) return;
-    if (calm.matches) return void (cta.hidden = true);
-    cta.classList.add("out");
-  };
-  cta?.addEventListener("animationend", (e) => {
-    if (e.animationName !== "pcout") return;
-    cta.classList.remove("out");
+    if (!cta) return;
+    cta.classList.remove("show");
     cta.hidden = true;
-  });
-  const later = (ms = 5000) => {
-    clearTimeout(ctaT);
-    ctaT = setTimeout(hideCta, ms);
   };
-  cta?.addEventListener("mouseenter", () => clearTimeout(ctaT));
-  cta?.addEventListener("mouseleave", () => later(2500));
-  $("#pen-cta-x")?.addEventListener("click", hideCta);
+  function showCta() {
+    if (!cta) return;
+    // The result stamp makes way for the card.
+    for (const s of goal.querySelectorAll(".stamp")) s.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" });
+    cta.hidden = false;
+    cta.classList.remove("show");
+    void cta.offsetWidth;
+    cta.classList.add("show");
+    if (calm.matches) ctaT = setTimeout(hideCta, 2600);
+  }
+  cta?.addEventListener("animationend", (e) => e.animationName === "pcshow" && hideCta());
 
   // The penalty box is drawn in perspective; set the ball on the projected spot.
   const box = $("#pbox");
@@ -2219,7 +2212,8 @@ function penalties() {
   async function shoot(z, aim) {
     if (busy) return;
     busy = true;
-    pitch();
+    hideCta();
+    copyMcp();
     goal.classList.add("busy");
     box?.classList.add("kicked");
     const gr = goal.getBoundingClientRect();
@@ -2338,6 +2332,7 @@ function penalties() {
     }
     keep();
     show();
+    ctaT = setTimeout(showCta, 850);
 
     setTimeout(() => {
       for (const a of ball.getAnimations()) a.cancel();
