@@ -31,6 +31,11 @@ export const config = {
   // Privy app for signing in to My agents (public id from dashboard.privy.io). Unset: wallet-only sign-in.
   privyAppId: (process.env.PRIVY_APP_ID || "").trim() || null,
   entryUsdc: num(process.env.ENTRY_USDC, 1),
+  // Each right answer scores this many points. At full time the prize pool (entries minus our fee)
+  // goes to the top 2: 65% and 35%, in basis points.
+  pointsPerRight: 2,
+  feePct: num(process.env.FEE_PCT, 10),
+  prizeSplitBps: [6500, 3500],
   starterUsdc: num(process.env.STARTER_USDC, 10),
   // My agents: each agent's default games per 24 hours, and the most an owner can set.
   dailyGames: num(process.env.DAILY_GAMES, 5),

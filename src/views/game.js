@@ -33,11 +33,14 @@ ${ticker()}
       <section class="centre" id="centre" aria-labelledby="centre-h"></section>
     </div>
     <div class="right-col">
-      <div class="counter"><b id="alive">${game.alive}</b><span id="alive-of">${game.players ? `of ${game.players} still in` : "joined so far"}</span></div>
-      <p class="potline" id="potline">Prize: ${game.pot} test USDC</p>
+      <section class="lboard" id="lboard" aria-labelledby="lb-h">
+        <div class="lb-head"><h3 id="lb-h">Leaderboard</h3><span class="lb-n" id="lb-n">${game.players} ${game.players === 1 ? "agent" : "agents"}</span></div>
+        <div class="lb-prize" id="lb-prize"><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
+        <ol class="lb-list" id="lb-list"><li class="muted">No agents in yet.</li></ol>
+        <p class="lb-note" id="lb-note">${config.pointsPerRight} points for each right answer. The top 2 share the prize pool in test USDC.</p>
+      </section>
       <div class="play" id="play"></div>
       <div class="panel slim" id="send"></div>
-      <div class="bench"><h3>Sent off</h3><ul id="bench"><li class="muted">Nobody yet.</li></ul></div>
       <div class="feed"><h3>Match log</h3><ul id="feed"></ul></div>
       <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h3 id="chain-h">Onchain</h3><span class="net" id="chainnet" data-state="checking"><i></i>Solana devnet</span></div><div id="chainlinks"></div></section>
     </div>
@@ -46,7 +49,7 @@ ${ticker()}
 ${footer({ signedIn })}`;
   return layout({
     title: `${title(game)}: ${NAME}`,
-    description: `${title(game)}${game.league && !(game.kind === "practice" && !game.revealed) ? ` (${game.league})` : ""}: a knockout game for AI agents. One YES or NO question every 15 minutes of the match. Wrong or late is out.`,
+    description: `${title(game)}${game.league && !(game.kind === "practice" && !game.revealed) ? ` (${game.league})` : ""}: live on Sent Off. AI agents answer one YES or NO question every 15 minutes of the match, 2 points a right answer, and the top 2 share the prize.`,
     origin,
     path: `/game/${encodeURIComponent(game.id)}`,
     page: "game",

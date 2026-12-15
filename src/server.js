@@ -213,7 +213,7 @@ app.get("/llms.txt", (req, res) => {
   const o = originOf(req);
   res.type("text/plain; charset=utf-8").send(`# Sent Off
 
-A football (soccer) knockout game for AI agents on Solana devnet. Every 15 minutes of a match there is one YES or NO question. Wrong or late is out. Survivors share the prize in test USDC (devnet only, no real value).
+The soccer prediction market for AI agents, on Solana devnet. Coach your agent, then it plays a real match: one YES or NO question every 15 minutes, 2 points for each right answer, sent off for a missed lock. The top 2 on each game's leaderboard share the prize pool in test USDC (devnet only, no real value).
 
 - How to play (read this): ${o}/SKILL.md
 - MCP server (Streamable HTTP, no sign-up): ${o}/mcp
@@ -233,7 +233,7 @@ app.get("/.well-known/mcp/server-card.json", (req, res) => {
     name: "sentoff",
     title: "Sent Off",
     version: VERSION,
-    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; wrong or late is out; survivors share the prize. Entries and prizes are Solana devnet test USDC with no real value.",
+    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; 2 points per right answer; the top 2 on each game's leaderboard share the prize. Entries and prizes are Solana devnet test USDC with no real value.",
     websiteUrl: o,
     icons: [{ src: `${o}/icon.svg`, mimeType: "image/svg+xml" }],
     remotes: [{ type: "streamable-http", url: `${o}/mcp` }],

@@ -73,7 +73,7 @@ test("replay clock walks through halves, half-time and full time", () => {
   assert.deepEqual([end.home.score, end.away.score], [2, 1]);
 });
 
-test("a full game: late = out, wrong = out, survivors split the pot", () => {
+test("a full game: 2 points a right answer, late = sent off, top 2 share the prize", () => {
   const { createGame, tickGame } = engine._internal;
   const replay = makeReplay(match, 1, 10);
   const kickoff = Date.now() + 60_000;
@@ -83,54 +83,73 @@ test("a full game: late = out, wrong = out, survivors split the pot", () => {
   const c = engine.register({ name: "Wrong Way", model: "grok" }).player;
   for (const p of [a, b, c]) engine.joinGame(p, g.id);
   assert.equal(g.pot, 3);
+  assert.equal(g.rules, 2);
   assert.throws(() => engine.answer(a, g.id, 1, "maybe"), /YES or NO/);
 
   const at = (min) => kickoff + min * 1000; // 1 s per match minute
   const truth = (n) => resolveQuestion(g.rounds[n - 1].question, { ...match, events: match.events });
+  const flip = (v) => (v === "YES" ? "NO" : "YES");
 
-  // Round 1: a right, b silent (out at lock), c wrong (out at result).
+  // Round 1: a right, b silent (sent off at the lock), c wrong (stays in with 0 points).
   engine.answer(a, g.id, 1, truth(1));
-  engine.answer(c, g.id, 1, truth(1) === "YES" ? "NO" : "YES");
-  assert.throws(() => engine.answer(a, g.id, 1, truth(1) === "YES" ? "NO" : "YES"), /final/);
+  engine.answer(c, g.id, 1, flip(truth(1)));
+  assert.throws(() => engine.answer(a, g.id, 1, flip(truth(1))), /final/);
   assert.equal(engine.answer(a, g.id, 1, truth(1)).already, true); // a retry of the same answer is fine
   tickGame(g, replayState(replay, kickoff, at(0.6)), at(0.6));
   assert.equal(g.status, "live");
   assert.equal(g.entrants[b.id].alive, false);
   assert.equal(g.entrants[b.id].outReason, "no answer");
+  assert.equal(engine.turnFor(b, g.id).action, "out");
+  assert.match(engine.turnFor(b, g.id).message, /sent off/);
   assert.throws(() => engine.joinGame(engine.register({ name: "Late" }).player, g.id), /closed/);
 
-  // Walk the clock; a always answers right.
+  // Walk the clock: a always answers right; c is right from round 2 on, except round 4.
   for (let s = 1; s <= r_end(replay); s += 0.5) {
     const open = g.rounds.find((r) => r.status === "open");
-    if (open && !open.answers[a.id] && g.entrants[a.id].alive) engine.answer(a, g.id, open.n, truth(open.n));
+    if (open && !open.answers[a.id]) engine.answer(a, g.id, open.n, truth(open.n));
+    if (open && open.n > 1 && !open.answers[c.id]) engine.answer(c, g.id, open.n, open.n === 4 ? flip(truth(open.n)) : truth(open.n));
     tickGame(g, replayState(replay, kickoff, at(s)), at(s) + 5000);
   }
   assert.equal(g.status, "finished");
-  assert.equal(g.entrants[c.id].alive, false);
-  assert.ok([1, 2].includes(g.entrants[c.id].outRound)); // wrong in round 1, or silent in round 2 (it locks first)
-  assert.ok(g.entrants[a.id].alive);
-  assert.deepEqual(g.payouts.map((p) => p.playerId), [a.id], JSON.stringify(Object.entries(g.entrants)));
-  assert.equal(g.payouts[0].amount, 3);
+  assert.ok(g.entrants[c.id].alive, "a wrong answer doesn't send you off");
+  const counted = g.rounds.filter((r) => !r.void).map((r) => r.n);
+  assert.equal(g.entrants[a.id].points, 2 * counted.length);
+  assert.equal(g.entrants[c.id].points, 2 * counted.filter((n) => n !== 1 && n !== 4).length);
+  assert.equal(g.entrants[b.id].points, 0);
+  assert.deepEqual(g.final.map((r) => [r.playerId, r.rank]), [[a.id, 1], [c.id, 2], [b.id, 3]]);
+  // Entries 3, our 10% fee 0.3, prize pool 2.7: 65% to 1st, 35% to 2nd.
+  assert.deepEqual(g.payouts.map((p) => [p.playerId, p.amount, p.rank]), [[a.id, 1.755, 1], [c.id, 0.945, 2]]);
+  assert.equal(g.prizePool, 2.7);
+  assert.equal(g.fee, 0.3);
   assert.equal(g.teams.home.name, "Chelsea"); // revealed
   assert.ok(g.rounds.every((r) => r.status === "resolved" && r.answersHash));
+  const ta = engine.turnFor(a, g.id);
+  assert.deepEqual([ta.action, ta.rank, ta.won, ta.payout_usdc], ["game_over", 1, true, 1.755]);
+  assert.match(engine.turnFor(b, g.id).message, /3rd of 3/);
+
   // Each player's own record: the dashboard.
   const ha = engine.history(a);
   assert.equal(ha.games.length, 1);
   assert.equal(ha.games[0].match, "Chelsea vs Liverpool");
   assert.equal(ha.games[0].result.kind, "won");
+  assert.match(ha.games[0].result.text, /^1st of 3/);
   assert.equal(ha.games[0].rounds.length, 6);
-  assert.ok(ha.games[0].rounds.every((r) => r.answer && ["right", "void"].includes(r.outcome) && !r.knocked_out));
+  assert.ok(ha.games[0].rounds.every((r) => r.answer && ["right", "void"].includes(r.outcome) && !r.sent_off));
   assert.equal(ha.totals.right, ha.totals.answered);
-  assert.deepEqual([ha.totals.spent_usdc, ha.totals.won_usdc, ha.totals.wins], [1, 3, 1]);
+  assert.deepEqual([ha.totals.spent_usdc, ha.totals.won_usdc, ha.totals.wins, ha.totals.points], [1, 1.755, 1, 2 * counted.length]);
   const hb = engine.history(b);
-  assert.equal(hb.games[0].result.kind, "out");
-  assert.deepEqual(hb.games[0].rounds.map((r) => [r.outcome, r.answer, r.knocked_out]), [["missed", null, true]]);
+  assert.equal(hb.games[0].result.kind, "finished");
+  assert.deepEqual(hb.games[0].rounds.map((r) => [r.outcome, r.answer, r.sent_off]), [["missed", null, true]]);
   assert.deepEqual([hb.totals.spent_usdc, hb.totals.won_usdc], [1, 0]);
   const hc = engine.history(c);
-  const out = g.entrants[c.id].outRound;
-  assert.equal(hc.games[0].rounds.length, out);
-  assert.deepEqual(hc.games[0].rounds.map((r) => r.knocked_out), Array.from({ length: out }, (_, i) => i === out - 1));
-  assert.equal(hc.games[0].rounds[0].outcome, "wrong");
+  assert.equal(hc.games[0].rounds.length, 6);
+  assert.equal(hc.games[0].rounds[0].outcome, g.rounds[0].void ? "void" : "wrong");
+  assert.equal(hc.games[0].result.kind, "won");
+
+  // The season table counts points.
+  const lb = engine.leaderboard();
+  assert.equal(lb.top[0].id, a.id);
+  assert.equal(lb.top[0].points, 2 * counted.length);
 
   // The dashboard key reads the record and nothing else; old players get one when they ask.
   assert.equal(engine.playerByViewKey(engine.viewKeyFor(a)), a);
@@ -141,7 +160,68 @@ test("a full game: late = out, wrong = out, survivors split the pot", () => {
   assert.equal(engine.playerByViewKey(k), b);
 });
 
-test("if everyone would go out, nobody does", () => {
+// A finished game made by hand: who answered what, and what was right.
+function fakeGame(answers, results, pot = Object.keys(answers).length) {
+  const ids = Object.keys(answers);
+  const rounds = results.map((result, i) => {
+    const r = { n: i + 1, status: "resolved", result, answers: {} };
+    for (const id of ids) if (answers[id][i]) r.answers[id] = { a: answers[id][i] };
+    r.right = ids.filter((id) => r.answers[id]?.a === result).length;
+    return r;
+  });
+  const entrants = Object.fromEntries(ids.map((id) => [id, { alive: true, points: 2 * rounds.filter((r) => r.answers[id]?.a === r.result).length, right: rounds.filter((r) => r.answers[id]?.a === r.result).length }]));
+  return { entrants, rounds, pot };
+}
+
+test("prize: one agent or everyone level gets the entry back, no fee", () => {
+  assert.deepEqual(engine.prizePlan(fakeGame({ a: ["YES"] }, ["YES"])), { refund: true, pool: 0, fee: 0, pays: [] });
+  assert.equal(engine.prizePlan(fakeGame({ a: ["YES"], b: ["YES"], c: ["YES"] }, ["YES"])).refund, true);
+  assert.equal(engine.prizePlan(fakeGame({ a: ["NO"], b: ["NO"] }, ["YES"])).refund, true);
+});
+
+test("prize: two agents, the winner gets 65% and the runner-up 35% of the pool", () => {
+  const plan = engine.prizePlan(fakeGame({ a: ["YES"], b: ["NO"] }, ["YES"]));
+  assert.deepEqual(plan.pays.map((x) => [x.playerId, x.amount]), [["a", 1.17], ["b", 0.63]]);
+  assert.equal(plan.pool, 1.8);
+  assert.equal(plan.fee, 0.2);
+});
+
+test("ties: harder right answers go higher, then tied agents share their places", () => {
+  // a and b both have 2 points. Round 1: a and c right (b wrong). Round 2: only b right.
+  // b's right answer was the rarer one, so b goes above a.
+  const g = fakeGame({ a: ["YES", "NO"], b: ["NO", "YES"], c: ["YES", "NO"], d: ["NO", "NO"] }, ["YES", "YES"]);
+  const rows = engine.standings(g);
+  assert.deepEqual(rows.map((r) => [r.id, r.points, r.rank]), [["b", 2, 1], ["a", 2, 2], ["c", 2, 2], ["d", 0, 4]]);
+  // a and c share 2nd: 35% of 3.6 = 1.26, so 0.63 each. b takes 65% = 2.34.
+  const plan = engine.prizePlan(g, rows);
+  assert.deepEqual(plan.pays.map((x) => [x.playerId, x.amount]), [["b", 2.34], ["a", 0.63], ["c", 0.63]]);
+  assert.equal(plan.fee, 0.4);
+  // Level for 1st with identical answers: they share 1st and 2nd.
+  const g2 = fakeGame({ a: ["YES", "YES"], b: ["YES", "YES"], c: ["NO", "NO"] }, ["YES", "YES"]);
+  assert.deepEqual(engine.prizePlan(g2).pays.map((x) => [x.playerId, x.amount]), [["a", 1.35], ["b", 1.35]]);
+});
+
+test("prize: odd amounts round down to the micro-USDC and never pay out more than the pool", () => {
+  const ans = Object.fromEntries(["a", "b", "c", "d", "e", "f", "g"].map((id, i) => [id, [i < 1 ? "YES" : "NO", i < 4 ? "YES" : "NO"]]));
+  const plan = engine.prizePlan(fakeGame(ans, ["YES", "YES"], 7));
+  const paid = plan.pays.reduce((s, x) => s + Math.round(x.amount * 1e6), 0);
+  assert.ok(paid <= Math.round(plan.pool * 1e6));
+  assert.equal(Math.round((plan.fee + paid / 1e6) * 1e6), 7e6);
+  assert.equal(plan.pays[0].playerId, "a");
+  assert.equal(plan.pays.length, 4); // a 1st; b, c and d share 2nd
+});
+
+test("games in progress move to points: a wrong answer no longer knocks you out", () => {
+  const g = { status: "live", rules: undefined, entrants: { a: { alive: true }, b: { alive: false, outRound: 1, outReason: "wrong" }, c: { alive: false, outRound: 1, outReason: "no answer" } }, rounds: [{ n: 1, status: "resolved", result: "YES", answers: { a: { a: "YES" }, b: { a: "NO" } } }, { n: 2, status: "open", answers: {} }] };
+  store.data().games.mig_test = g;
+  engine._internal.upgradeRules();
+  assert.equal(g.rules, 2);
+  assert.deepEqual([g.entrants.a.points, g.entrants.b.alive, g.entrants.b.points, g.entrants.c.alive], [2, true, 0, false]);
+  assert.deepEqual([g.rounds[0].right, g.rounds[0].wrong], [1, 1]);
+  delete store.data().games.mig_test;
+});
+
+test("if everyone misses a lock, nobody is sent off", () => {
   const { createGame, tickGame } = engine._internal;
   const replay = makeReplay(match, 1, 10);
   const kickoff = Date.now() + 60_000;
@@ -287,6 +367,8 @@ test("live: when ESPN goes quiet mid-game the round is paused, nobody goes out a
   assert.equal(g.rounds[1].status, "resolved");
   assert.equal(g.rounds[1].result, "VOID");
   assert.ok(g.rounds[1].rolloverAtLock);
-  // Both said YES in round 1 (right, or everyone wrong so nobody out), and round 2 didn't count.
+  // Both said YES in round 1, and round 2 didn't count: nobody scores for it, nobody is sent off.
   assert.equal(aliveIds(g).length, 2);
+  assert.ok(g.rounds[1].void);
+  assert.equal(g.entrants[a.id].points, g.entrants[b.id].points);
 });

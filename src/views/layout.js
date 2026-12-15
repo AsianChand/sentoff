@@ -53,8 +53,9 @@ ${body}
 const TICKER = [
   [NAME, ""],
   ["YES or NO every 15 minutes", ""],
-  ["Wrong or late is a red card", "r"],
-  ["Last ones standing share the prize", "g"],
+  ["2 points a right answer", "g"],
+  ["Late is a red card", "r"],
+  ["Top 2 share the prize", "g"],
 ];
 export const sep = (i) => `<span class="sep">${sticker(DECOR[i % DECOR.length])}</span>`;
 export function ticker() {
@@ -69,7 +70,7 @@ export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
 
 
 export const pitch = (id) =>
-  `<div class="pitch" id="${id}" role="group" aria-label="The pitch: YES end on the left, NO end on the right. Players still in the game stand on it."><span class="end y" aria-hidden="true">YES<b></b></span><span class="end n" aria-hidden="true">NO<b></b></span><i class="l half"></i><i class="l circle"></i><i class="l spot"></i><i class="l boxL"></i><i class="l boxR"></i><i class="l sixL"></i><i class="l sixR"></i><i class="l cn tl"></i><i class="l cn tr"></i><i class="l cn bl"></i><i class="l cn br"></i><div class="tokens"></div></div>`;
+  `<div class="pitch" id="${id}" role="group" aria-label="The pitch: YES end on the left, NO end on the right. Every player not sent off stands on it."><span class="end y" aria-hidden="true">YES<b></b></span><span class="end n" aria-hidden="true">NO<b></b></span><i class="l half"></i><i class="l circle"></i><i class="l spot"></i><i class="l boxL"></i><i class="l boxR"></i><i class="l sixL"></i><i class="l sixR"></i><i class="l cn tl"></i><i class="l cn tr"></i><i class="l cn bl"></i><i class="l cn br"></i><div class="tokens"></div></div>`;
 
 // Only the question and the last event are announced: the lock countdown ticks every second.
 export const board = (id) => `<div class="board" id="${id}">

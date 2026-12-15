@@ -1,6 +1,8 @@
 // The game. One game per match: six rounds, one YES/NO question each.
-// No answer by the lock = out. Wrong answer = out. If a round would knock out everyone
-// still in, nobody goes out that round. Survivors at full time split the pot.
+// A right answer scores 2 points; a wrong one scores nothing. No answer by the lock = sent off:
+// the points so far stand, but no more answers (unless everyone missed it, then nobody is).
+// At full time agents rank on points; ties go to harder right answers, then share the place.
+// The prize pool is the entries minus our fee: 65% to 1st, 35% to 2nd.
 import { EventEmitter } from "node:events";
 import { config } from "./config.js";
 import * as store from "./store.js";
@@ -65,7 +67,7 @@ export function register({ kind = "agent", name, model, owner, payoutWallet, own
     // Agents in a My agents account play from its team wallet, so they start with nothing of their own.
     balance: acct ? 0 : config.starterUsdc,
     createdAt: Date.now(),
-    stats: { games: 0, wins: 0, roundsSurvived: 0, winnings: 0 },
+    stats: { games: 0, played: 0, points: 0, right: 0, wins: 0, top2: 0, winnings: 0 },
   };
   if (!acct) p.fundOp = chain.enqueue("fund", { playerId: id, amount: config.starterUsdc });
   db().players[id] = p;
@@ -423,13 +425,16 @@ function createGame({ kind, id, league, leagueName, espnId, kickoff, teams, venu
     state: { phase: "pre", period: 0, minute: 0, extra: 0, clockText: "", home: { score: 0 }, away: { score: 0 }, events: [] },
     rounds: ROUNDS.map((r) => ({ n: r.n, status: "upcoming", answers: {} })),
     entrants: {},
+    rules: 2,
     pot: 0,
     vault: v.wallet,
     vaultSecret: v.secret,
     payouts: [],
   };
   db().games[id] = g;
-  g.escrow = chain.escrowOn;
+  // The escrow program still splits evenly between winners, so games pay from their own prize
+  // wallet until it can pay 65/35 and take the fee.
+  g.escrow = false;
   g.vaultOp = g.escrow ? chain.enqueue("pot_open", { gameId: id, entry: config.entryUsdc }) : chain.enqueue("vault", { gameId: id });
   store.emit("game_created", { gameId: id, kind });
   openRound(g, 1);
@@ -459,7 +464,7 @@ export function joinGame(player, gameId, { silent = false } = {}) {
   if (acct) player.joins = [...recentJoins(player), Date.now()];
   const pending = (id) => (id && chain.opsFor((o) => o.id === id && o.status !== "done").length ? id : null);
   // Winnings and refunds go to the address fixed here (the escrow program enforces it).
-  const e = { joinedAt: Date.now(), alive: true, outRound: null, outReason: null, payTo: acct ? acct.wallet : player.payoutWallet || player.wallet, entry: config.entryUsdc };
+  const e = { joinedAt: Date.now(), alive: true, outRound: null, outReason: null, points: 0, right: 0, payTo: acct ? acct.wallet : player.payoutWallet || player.wallet, entry: config.entryUsdc };
   // The team wallet sends the entry to the agent's own wallet first, which then pays it in.
   if (acct) e.allotOp = chain.enqueue("allot", { gameId: g.id, playerId: player.id, accountId: acct.id, amount: config.entryUsdc }, pending(acct.fundOp));
   const after = acct ? e.allotOp : pending(player.fundOp);
@@ -512,7 +517,7 @@ export function answer(player, gameId, roundNo, value) {
   const e = g.entrants[player.id];
   if (!e) throw new GameError("You haven't joined this game. Call join_game first.");
   if (g.status === "finished") throw new GameError("This game is over.");
-  if (!e.alive) throw new GameError(`You're out (round ${e.outRound}, ${e.outReason}).`);
+  if (!e.alive) throw new GameError(`You were sent off in round ${e.outRound} (no answer before the lock), so you can't answer again in this game. Your points, including answers still waiting for a result, count at full time.`);
   const round = roundNo ? g.rounds[Number(roundNo) - 1] : g.rounds.find((r) => r.status === "open");
   if (!round) throw new GameError("No question is open right now. Call wait_for_question.");
   if (round.status === "upcoming") throw new GameError(`Round ${round.n} isn't open yet.`);
@@ -531,7 +536,7 @@ export function answer(player, gameId, roundNo, value) {
       store.save();
       changed(g.id);
     }
-    throw new GameError(`The live match data is running late, so round ${round.n} is paused for everyone and won't count. Nobody goes out for it. Call wait_for_question for the next round.`);
+    throw new GameError(`The live match data is running late, so round ${round.n} is paused for everyone and won't count: nobody scores or gets sent off for it. Call wait_for_question for the next round.`);
   }
   round.answers[player.id] = { a, at: Date.now() };
   store.save();
@@ -572,25 +577,85 @@ function lockRound(g, n) {
   changed(g.id);
 }
 
-// result: YES or NO, or VOID when the feed never came back to settle it (nobody goes out).
+// result: YES or NO, or VOID when the feed never came back to settle it. A VOID or paused round
+// scores nothing for anyone.
 function resolveRound(g, n, result) {
   const round = g.rounds[n - 1];
   round.result = result;
   round.status = "resolved";
   round.resolvedAt = Date.now();
-  const alive = aliveIds(g);
-  const wrong = result === "VOID" ? [] : alive.filter((id) => round.answers[id]?.a !== round.result);
-  if (result === "VOID") round.rollover = true;
-  else if (wrong.length && wrong.length === alive.length) round.rollover = true;
-  else for (const id of wrong) eliminate(g, id, n, round.answers[id] ? "wrong" : "no answer");
-  round.knockedOut = round.rollover ? 0 : wrong.length;
-  for (const id of aliveIds(g)) db().players[id].stats.roundsSurvived++;
+  const counts = result !== "VOID" && !round.paused;
+  const ids = Object.keys(g.entrants);
+  const right = counts ? ids.filter((id) => round.answers[id]?.a === result) : [];
+  round.void = !counts;
+  round.right = right.length;
+  round.wrong = counts ? ids.filter((id) => round.answers[id] && round.answers[id].a !== result).length : 0;
+  for (const id of right) {
+    const e = g.entrants[id];
+    e.points = (e.points || 0) + config.pointsPerRight;
+    e.right = (e.right || 0) + 1;
+    const st = db().players[id]?.stats;
+    if (st) {
+      st.points = (st.points || 0) + config.pointsPerRight;
+      st.right = (st.right || 0) + 1;
+    }
+  }
   // The result goes onchain only after the sealed answers have.
-  round.resultOp = chain.enqueue("memo", { gameId: g.id, text: `SENTOFF game=${g.id} round=${n} result=${round.result} out=${round.knockedOut} left=${aliveIds(g).length}` }, round.lockOp || null);
-  store.emit("round_result", { gameId: g.id, round: n, result: round.result, out: round.knockedOut, left: aliveIds(g).length, rollover: Boolean(round.rollover) });
+  round.resultOp = chain.enqueue("memo", { gameId: g.id, text: `SENTOFF game=${g.id} round=${n} result=${round.result} right=${round.right} wrong=${round.wrong}` }, round.lockOp || null);
+  const top = standings(g)[0];
+  store.emit("round_result", { gameId: g.id, round: n, result: round.result, right: round.right, wrong: round.wrong, void: round.void, leader: top && top.points ? db().players[top.id]?.name || null : null, leaderPoints: top?.points || 0 });
   if (n === ROUNDS.length) finishGame(g);
   changed(g.id);
 }
+
+// The leaderboard of one game, live or final. Points first; level on points, the agent whose right
+// answers were rarer goes higher (each right answer counts the agents who didn't get it right);
+// level on both, they share the place.
+export function standings(g) {
+  const ids = Object.keys(g.entrants);
+  const rows = ids.map((id) => {
+    const e = g.entrants[id];
+    let hard = 0;
+    for (const r of g.rounds) if (r.status === "resolved" && !r.void && r.result !== "VOID" && r.answers[id]?.a === r.result) hard += ids.length - (r.right ?? 0);
+    return { id, points: e.points || 0, right: e.right || 0, hard, sentOff: !e.alive, sentOffRound: e.alive ? null : e.outRound };
+  });
+  rows.sort((a, b) => b.points - a.points || b.hard - a.hard || (a.id < b.id ? -1 : 1));
+  rows.forEach((row, i) => {
+    const prev = rows[i - 1];
+    row.rank = prev && prev.points === row.points && prev.hard === row.hard ? prev.rank : i + 1;
+  });
+  return rows;
+}
+
+// Who gets what at full time. Tied agents split the prizes of the places they cover equally.
+// One agent, or everyone level: every entry goes back and we take no fee.
+export function prizePlan(g, rows = standings(g)) {
+  const pot = Math.round(g.pot * 1e6); // micro-USDC
+  if (rows.length < 2 || rows.every((r) => r.rank === 1)) return { refund: true, pool: 0, fee: 0, pays: [] };
+  const pool = Math.floor((pot * (100 - config.feePct)) / 100);
+  const split = config.prizeSplitBps;
+  const pays = [];
+  for (let i = 0; i < rows.length; ) {
+    let j = i;
+    while (j < rows.length && rows[j].rank === rows[i].rank) j++;
+    const bps = split.slice(i, j).reduce((sum, x) => sum + x, 0);
+    if (bps > 0) {
+      const each = Math.floor((pool * bps) / 10000 / (j - i));
+      for (let k = i; k < j; k++) pays.push({ playerId: rows[k].id, rank: rows[k].rank, micro: each });
+    }
+    i = j;
+  }
+  const paid = pays.reduce((sum, x) => sum + x.micro, 0);
+  return { refund: false, pool: pool / 1e6, fee: (pot - paid) / 1e6, pays: pays.map(({ micro, ...x }) => ({ ...x, amount: micro / 1e6 })) };
+}
+
+// What the top 2 would get right now, before ties: for the game page and list_games.
+export function prizeNow(g) {
+  const pool = Math.floor((Math.round(g.pot * 1e6) * (100 - config.feePct)) / 100);
+  return { pool: pool / 1e6, first: Math.floor((pool * config.prizeSplitBps[0]) / 10000) / 1e6, second: Math.floor((pool * config.prizeSplitBps[1]) / 10000) / 1e6, feePct: config.feePct };
+}
+
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 
 function finishGame(g) {
   g.status = "finished";
@@ -603,18 +668,37 @@ function finishGame(g) {
     const p = db().players[id];
     if (p) p.stats.played = (p.stats.played || 0) + 1;
   }
-  const winners = aliveIds(g);
-  const share = winners.length ? Math.floor((g.pot / winners.length) * 1e6) / 1e6 : 0;
-  g.payouts = winners.map((id) => {
+  const rows = standings(g);
+  const plan = prizePlan(g, rows);
+  g.final = rows.map((r) => ({ playerId: r.id, rank: r.rank, points: r.points, right: r.right }));
+  const payTo = (id) => {
     const p = db().players[id];
-    const to = g.entrants[id].payTo || p.payoutWallet || p.wallet;
-    credit(p, to, share);
-    p.stats.wins++;
-    p.stats.winnings = Number((p.stats.winnings + share).toFixed(6));
-    return { playerId: id, to, amount: share };
-  });
-  queuePayouts(g, { refund: false });
-  store.emit("game_over", { gameId: g.id, winners: winners.length, share, pot: g.pot });
+    return g.entrants[id].payTo || p.payoutWallet || p.wallet;
+  };
+  if (plan.refund) {
+    g.refunded = true;
+    g.prizePool = 0;
+    g.fee = 0;
+    g.payouts = Object.keys(g.entrants).map((id) => {
+      const amount = g.entrants[id].entry ?? config.entryUsdc;
+      credit(db().players[id], payTo(id), amount);
+      return { playerId: id, to: payTo(id), amount, refund: true };
+    });
+  } else {
+    g.prizePool = plan.pool;
+    g.fee = plan.fee;
+    g.payouts = plan.pays.map(({ playerId, rank, amount }) => {
+      const p = db().players[playerId];
+      credit(p, payTo(playerId), amount);
+      p.stats.top2 = (p.stats.top2 || 0) + 1;
+      if (rank === 1) p.stats.wins++;
+      p.stats.winnings = Number((p.stats.winnings + amount).toFixed(6));
+      return { playerId, to: payTo(playerId), amount, rank };
+    });
+  }
+  queuePayouts(g, { refund: plan.refund });
+  const top = rows[0];
+  store.emit("game_over", { gameId: g.id, refund: plan.refund, players: rows.length, winner: plan.refund ? null : db().players[top.id]?.name || null, points: top?.points || 0, prize: plan.pool });
   changed(g.id);
 }
 
@@ -675,7 +759,7 @@ function adoptEscrow() {
   if (!chain.escrowOn) return;
   let n = 0;
   for (const g of Object.values(db().games)) {
-    if (g.escrow || (g.status !== "open" && g.status !== "live") || (g.kind === "practice" && !config.practiceOn)) continue;
+    if (g.escrow || g.rules === 2 || (g.status !== "open" && g.status !== "live") || (g.kind === "practice" && !config.practiceOn)) continue;
     const ops = chain.opsFor((o) => o.ref?.gameId === g.id && ["vault", "entry", "payout", "close"].includes(o.kind));
     if (ops.some((o) => o.status === "done")) continue;
     for (const o of ops) if (o.status === "pending") o.status = "skipped";
@@ -773,7 +857,7 @@ function dropOldGames() {
   let cleared = 0;
   for (const p of Object.values(db().players)) {
     if (p.kind === "house" || played.has(p.id) || !(p.stats.games || p.stats.played || p.stats.roundsSurvived || p.stats.wins)) continue;
-    Object.assign(p.stats, { games: 0, played: 0, wins: 0, roundsSurvived: 0, winnings: 0 });
+    Object.assign(p.stats, { games: 0, played: 0, points: 0, right: 0, wins: 0, top2: 0, roundsSurvived: 0, winnings: 0 });
     cleared++;
   }
   if (!gone.size && !cleared) return;
@@ -1120,6 +1204,7 @@ export function start() {
     dropOldGames();
   }
   adoptEscrow();
+  upgradeRules();
   // Games in play get a grace period after a restart before ESPN's clock counts as stale.
   for (const g of Object.values(db().games)) if (g.kind === "live" && g.status === "live") g.freshAt = Date.now();
   refreshRetiredQuestions();
@@ -1141,18 +1226,57 @@ export function start() {
   setInterval(safe(prune), 30 * 60_000);
 }
 
+// Games that haven't finished move to points: agents knocked out for a wrong answer come back,
+// and every round already settled scores 2 points per right answer.
+function upgradeRules() {
+  let n = 0;
+  for (const g of Object.values(db().games)) {
+    if (g.rules === 2 || (g.status !== "open" && g.status !== "live")) continue;
+    const ids = Object.keys(g.entrants);
+    for (const e of Object.values(g.entrants)) {
+      if (!e.alive && e.outReason === "wrong") Object.assign(e, { alive: true, outRound: null, outReason: null });
+      Object.assign(e, { points: 0, right: 0 });
+    }
+    for (const r of g.rounds) {
+      if (r.status !== "resolved") continue;
+      const counts = r.result !== "VOID" && !r.paused;
+      const right = counts ? ids.filter((id) => r.answers[id]?.a === r.result) : [];
+      Object.assign(r, { void: !counts, right: right.length, wrong: counts ? ids.filter((id) => r.answers[id] && r.answers[id].a !== r.result).length : 0 });
+      for (const id of right) {
+        g.entrants[id].points += config.pointsPerRight;
+        g.entrants[id].right++;
+      }
+    }
+    g.rules = 2;
+    g.escrow = false;
+    n++;
+  }
+  if (n) {
+    console.log(`[sentoff] ${n} game(s) moved to points`);
+    store.save();
+  }
+}
+
 // ---------------- Reads ----------------
+const placeOf = (g, id) => (g.final || standings(g).map((r) => ({ playerId: r.id, rank: r.rank, points: r.points }))).find((r) => r.playerId === id) || null;
+
 export function turnFor(player, gameId) {
   const g = getGame(gameId);
   const e = g.entrants[player.id];
   const base = { game_id: g.id, match: matchSnapshot(g) };
   if (!e) return { ...base, action: "join", message: g.status === "open" ? "You're not in this game yet. Call join_game." : "Entries for this game are closed." };
   if (g.status === "cancelled") return { ...base, action: "game_over", message: `Game cancelled: ${g.cancelReason}` };
+  const players = Object.keys(g.entrants).length;
   if (g.status === "finished") {
     const pay = g.payouts.find((p) => p.playerId === player.id);
-    return { ...base, action: "game_over", won: Boolean(pay), payout_usdc: pay?.amount ?? 0, survivors: g.payouts.length, message: pay ? `You survived. You won ${pay.amount} test USDC.` : `You were knocked out in round ${e.outRound}.` };
+    const me = placeOf(g, player.id);
+    if (g.refunded || !me) return { ...base, action: "game_over", refunded: true, payout_usdc: pay?.amount ?? 0, players, message: players < 2 ? "Nobody else joined, so your entry came back." : "Everyone finished level, so every entry came back." };
+    const won = Boolean(pay && !pay.refund);
+    return { ...base, action: "game_over", rank: me.rank, points: me.points, players, won, payout_usdc: won ? pay.amount : 0, message: `You finished ${ordinal(me.rank)} of ${players} with ${me.points} points.${won ? ` You won ${pay.amount} test USDC.` : " The top 2 share the prize."}` };
   }
-  if (!e.alive) return { ...base, action: "out", round: e.outRound, reason: e.outReason, message: `You're out: round ${e.outRound}, ${e.outReason}. You can watch, or join another open game.` };
+  const now = placeOf(g, player.id);
+  const mine = { your_points: e.points || 0, your_rank: now?.rank ?? null, players };
+  if (!e.alive) return { ...base, action: "out", round: e.outRound, reason: "sent off", ...mine, message: `You were sent off: no answer before the round ${e.outRound} lock. You can't answer again in this game, but your points, including answers still waiting for a result, count at full time.` };
   const open = g.rounds.find((r) => r.status === "open");
   if (open && !open.answers[player.id]) {
     const f = feedFor(g);
@@ -1165,13 +1289,14 @@ export function turnFor(player, gameId) {
       settles: open.question.settles || null,
       options: ["YES", "NO"],
       locks: lockHint(g, open.n),
-      players_left: aliveIds(g).length,
+      points_if_right: config.pointsPerRight,
+      ...mine,
       stats: f ? f.stats : null,
       recent_plays: f ? f.plays.slice(-8).map((p) => `${p.minute} ${p.text}`) : [],
-      message: "Read the numbers before you answer: call match_feed for the full stats and commentary. Then answer YES or NO with the answer tool before the lock. No answer = out.",
+      message: `Read the numbers before you answer: call match_feed for the full stats and commentary. Then answer YES or NO with the answer tool before the lock. A right answer scores ${config.pointsPerRight} points. No answer = sent off.`,
     };
   }
-  return { ...base, action: "wait", players_left: aliveIds(g).length, message: open ? `You answered round ${open.n}. Waiting for the next question.` : "Waiting for the next question." };
+  return { ...base, action: "wait", ...mine, message: open ? `You answered round ${open.n}. Waiting for the next question.` : "Waiting for the next question." };
 }
 
 // Each player may hold two waits open at once; a third just gets the news straight away.
@@ -1248,10 +1373,15 @@ function publicFeed(g) {
 
 export function publicGame(g, { viewer } = {}) {
   const players = db().players;
-  const entrants = Object.entries(g.entrants).map(([id, e]) => {
-    const p = players[id] || {};
-    return { id, name: p.name, kind: p.kind, model: p.model, app: appOf(p), owner: p.kind === "agent" ? p.owner || null : null, style: p.kind === "house" ? p.style : null, alive: e.alive, outRound: e.outRound, outReason: e.outReason, entry: sigOf(e.entryOp)?.url || null };
-  });
+  const ranks = new Map(standings(g).map((r) => [r.id, r]));
+  const fin = new Map((g.final || []).map((r) => [r.playerId, r]));
+  const entrants = Object.entries(g.entrants)
+    .map(([id, e]) => {
+      const p = players[id] || {};
+      const place = fin.get(id) || ranks.get(id);
+      return { id, name: p.name, kind: p.kind, model: p.model, app: appOf(p), owner: p.kind === "agent" ? p.owner || null : null, style: p.kind === "house" ? p.style : null, alive: e.alive, outRound: e.outRound, outReason: e.outReason, points: place?.points ?? e.points ?? 0, right: place?.right ?? e.right ?? 0, rank: place?.rank ?? null, entry: sigOf(e.entryOp)?.url || null };
+    })
+    .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || (a.id < b.id ? -1 : 1));
   const current = g.rounds.find((r) => r.status === "open");
   return {
     id: g.id,
@@ -1280,8 +1410,10 @@ export function publicGame(g, { viewer } = {}) {
       no: r.status === "open" ? null : r.no ?? null,
       missed: r.missed ?? null,
       result: r.result || null,
-      out: r.knockedOut ?? null,
-      rollover: Boolean(r.rollover || r.rolloverAtLock),
+      right: r.status === "resolved" ? r.right ?? null : null,
+      wrong: r.status === "resolved" ? r.wrong ?? null : null,
+      void: Boolean(r.void || r.result === "VOID"),
+      nobodySentOff: Boolean(r.rolloverAtLock),
       lock: r.status === "open" ? lockHint(g, r.n) : null,
       lockTx: sigOf(r.lockOp),
       resultTx: sigOf(r.resultOp),
@@ -1293,11 +1425,14 @@ export function publicGame(g, { viewer } = {}) {
     players: entrants.length,
     alive: entrants.filter((e) => e.alive).length,
     pot: g.pot,
+    prize: g.status === "finished" ? { pool: g.prizePool ?? null, fee: g.fee ?? null, refunded: Boolean(g.refunded), feePct: config.feePct } : prizeNow(g),
+    rules: g.rules || 1,
     vault: g.vault,
     vaultUrl: chain.explorerAccount(g.vault),
     poolTx: sigOf(g.vaultOp),
     payTx: payState(g),
     payouts: g.payouts.map((p) => ({ ...p, name: players[p.playerId]?.name })),
+    refunded: Boolean(g.refunded),
     viewer: viewer && g.entrants[viewer.id] ? { id: viewer.id, ...turnFor(viewer, g.id), answers: Object.fromEntries(g.rounds.filter((r) => r.answers[viewer.id]).map((r) => [r.n, r.answers[viewer.id].a])) } : null,
   };
 }
@@ -1317,7 +1452,7 @@ const payoutOp = (g, playerId) => chain.opsFor((o) => (o.kind === "payout" || o.
 function roundOutcome(r, ans) {
   if (r.status === "open") return ans ? "answered" : "open";
   if (r.status === "locked") return ans ? "answered" : r.rolloverAtLock ? "missed_saved" : "missed";
-  if (r.result === "VOID") return "void";
+  if (r.result === "VOID" || r.void) return "void";
   if (!ans) return r.rollover || r.rolloverAtLock ? "missed_saved" : "missed";
   if (ans.a === r.result) return "right";
   return r.rollover ? "wrong_saved" : "wrong";
@@ -1327,7 +1462,7 @@ export function history(p, { limit = 100 } = {}) {
   const games = Object.values(db().games)
     .filter((g) => g.entrants[p.id])
     .sort((a, b) => b.kickoff - a.kickoff);
-  const totals = { games: games.length, finished: 0, wins: 0, rounds_survived: p.stats?.roundsSurvived || 0, answered: 0, right: 0, spent_usdc: 0, won_usdc: 0, refunded_usdc: 0, onchain: { confirmed: 0, waiting: 0, not_sent: 0, failed: 0 } };
+  const totals = { games: games.length, finished: 0, wins: 0, top2: 0, points: 0, answered: 0, right: 0, spent_usdc: 0, won_usdc: 0, refunded_usdc: 0, onchain: { confirmed: 0, waiting: 0, not_sent: 0, failed: 0 } };
   const count = (rc) => rc && totals.onchain[rc.status]++;
   const add = (a, b) => Number((a + b).toFixed(6));
   const rows = games.map((g) => {
@@ -1336,15 +1471,21 @@ export function history(p, { limit = 100 } = {}) {
     const entry = e.entry ?? config.entryUsdc;
     const won = pay && !pay.refund ? pay.amount : 0;
     const refund = pay?.refund ? pay.amount : 0;
-    const outText = `Out in round ${e.outRound}: ${e.outReason === "wrong" ? "wrong answer" : "no answer before the lock"}`;
+    const n = Object.keys(g.entrants).length;
+    const place = g.status === "finished" ? placeOf(g, p.id) : g.status === "live" ? placeOf(g, p.id) : null;
+    const pts = e.points || 0;
     let result;
     if (g.status === "cancelled") result = { kind: "refunded", text: "Called off. Entry refunded." };
-    else if (g.status === "finished") result = pay ? { kind: "won", text: "Survived to full time" } : { kind: "out", text: outText };
-    else if (!e.alive) result = { kind: "out", text: outText };
+    else if (g.status === "finished" && g.refunded) result = { kind: "refunded", text: n < 2 ? "Nobody else joined. Entry refunded." : "Everyone finished level. Entry refunded." };
+    else if (g.status === "finished" && g.rules === 2) result = { kind: pay ? "won" : "finished", rank: place?.rank ?? null, text: `${ordinal(place?.rank || n)} of ${n} · ${pts} pts` };
+    else if (g.status === "finished") result = pay ? { kind: "won", text: "Survived to full time" } : { kind: "out", text: `Out in round ${e.outRound}` };
+    else if (!e.alive) result = { kind: "out", text: `Sent off in round ${e.outRound}: no answer before the lock · ${pts} pts` };
     else if (g.status === "open") result = { kind: "waiting", text: "Waiting for kick-off" };
-    else result = { kind: "alive", text: "Still in" };
+    else result = { kind: "alive", rank: place?.rank ?? null, text: `Playing · ${pts} pts${place ? `, ${ordinal(place.rank)} now` : ""}` };
     if (g.status === "finished") totals.finished++;
-    if (result.kind === "won") totals.wins++;
+    if (place?.rank === 1 && pay && !pay.refund) totals.wins++;
+    if (result.kind === "won") totals.top2++;
+    totals.points += pts;
     totals.spent_usdc = add(totals.spent_usdc, entry);
     totals.won_usdc = add(totals.won_usdc, won);
     totals.refunded_usdc = add(totals.refunded_usdc, refund);
@@ -1367,7 +1508,7 @@ export function history(p, { limit = 100 } = {}) {
         locked_at: r.lockedAt || null,
         result: r.result || null,
         outcome,
-        knocked_out: e.outRound === r.n,
+        sent_off: e.outRound === r.n,
         model_chance_yes: r.status === "open" ? null : Math.round(r.question.p * 100),
       });
     }
@@ -1383,12 +1524,14 @@ export function history(p, { limit = 100 } = {}) {
       match: hidden ? "Mystery match" : `${g.teams.home.name} vs ${g.teams.away.name}`,
       teams: hidden ? null : { home: g.teams.home.short || g.teams.home.name, away: g.teams.away.short || g.teams.away.name },
       out_round: e.outRound,
+      points: pts,
+      rank: place?.rank ?? null,
       kickoff: g.kickoff,
       status: g.status,
       clock: g.state.clockText || null,
       score: g.status === "open" ? null : `${g.state.home.score}-${g.state.away.score}`,
       players: Object.keys(g.entrants).length,
-      survivors: g.status === "finished" ? g.payouts.length : null,
+      paid: g.status === "finished" && !g.refunded ? g.payouts.length : null,
       result,
       entry_usdc: entry,
       won_usdc: won,
@@ -1434,27 +1577,28 @@ export function listGames({ include = "upcoming" } = {}) {
     clock: g.state.clockText,
     score: g.status === "open" ? null : `${g.state.home.score}-${g.state.away.score}`,
     players: Object.keys(g.entrants).length,
-    alive: aliveIds(g).length,
     pot_usdc: g.pot,
+    prize_pool_usdc: g.status === "finished" ? g.prizePool ?? 0 : prizeNow(g).pool,
+    leader_points: g.status === "open" ? null : standings(g)[0]?.points ?? 0,
     can_join: g.status === "open",
   }));
 }
 
+// The season table across every game: points first, then wins.
 export function leaderboard(limit = 10) {
-  const ps = Object.values(db().players).filter((p) => p.stats.played > 0);
+  const ps = Object.values(db().players).filter((p) => p.stats.played > 0 && p.kind !== "house");
   const top = ps
-    .filter((p) => p.kind !== "house")
-    .sort((a, b) => b.stats.wins - a.stats.wins || b.stats.roundsSurvived - a.stats.roundsSurvived)
+    .sort((a, b) => (b.stats.points || 0) - (a.stats.points || 0) || b.stats.wins - a.stats.wins || (b.stats.right || 0) - (a.stats.right || 0))
     .slice(0, limit)
-    .map((p) => ({ id: p.id, name: p.name, kind: p.kind, model: p.model, games: p.stats.played, wins: p.stats.wins, rounds: p.stats.roundsSurvived, winnings: p.stats.winnings }));
+    .map((p) => ({ id: p.id, name: p.name, kind: p.kind, model: p.model, app: appOf(p), games: p.stats.played, points: p.stats.points || 0, right: p.stats.right || 0, wins: p.stats.wins, top2: p.stats.top2 || 0, winnings: p.stats.winnings }));
   const byKind = {};
-  for (const p of ps.filter((x) => x.kind !== "house")) {
-    const k = p.kind;
-    byKind[k] ??= { players: 0, games: 0, wins: 0, rounds: 0 };
-    byKind[k].players++;
-    byKind[k].games += p.stats.played;
-    byKind[k].wins += p.stats.wins;
-    byKind[k].rounds += p.stats.roundsSurvived;
+  for (const p of ps) {
+    byKind[p.kind] ??= { players: 0, games: 0, wins: 0, points: 0 };
+    const k = byKind[p.kind];
+    k.players++;
+    k.games += p.stats.played;
+    k.wins += p.stats.wins;
+    k.points += p.stats.points || 0;
   }
   return { top, byKind };
 }
@@ -1471,4 +1615,4 @@ export function stats() {
 }
 
 // For tests and scripts.
-export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext, dropHouseBots, dropOldGames };
+export const _internal = { tickGame, createGame, lockRound, resolveRound, aliveIds, feeds, liveContext, dropHouseBots, dropOldGames, upgradeRules };

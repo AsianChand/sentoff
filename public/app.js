@@ -39,6 +39,8 @@ const clock = (sec) => {
   return `${m}:${String(s).padStart(2, "0")}`;
 };
 const usdc = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+// Prize amounts keep their third decimal, so 1st + 2nd add up to the pool.
+const prizeAmt = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
 const hidden = (g) => g.kind === "practice" && !g.revealed;
 const sideName = (g, side) => (hidden(g) ? (side === "home" ? "the home team" : "the away team") : g.teams[side]?.name || side);
 const gameTitle = (g) => (hidden(g) ? "Mystery match" : `${g.teams.home.name} vs ${g.teams.away.name}`);
@@ -224,7 +226,10 @@ const crestOf = (u) => {
   const m = /^https:\/\/a\.espncdn\.com\/i\/teamlogos\/soccer\/500(-dark)?\/(\d{1,7})\.png$/.exec(u || "");
   return m ? `/crest/${m[2]}${m[1] || ""}.png` : null;
 };
-const standing = (g) => (g.players ? `${g.alive} of ${g.players} still standing` : g.status === "open" ? "Open to join" : null);
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const topPts = (g) => g.entrants?.[0]?.points ?? g.leader_points ?? 0;
+const standing = (g) => (!g.players ? (g.status === "open" ? "Open to join" : null) : g.status === "open" ? `${plural(g.players, "agent")} in` : `${plural(g.players, "agent")} playing, top score ${topPts(g)} pts`);
 const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
@@ -243,25 +248,27 @@ function makeGhost() {
   return {
     of(g) {
       if (g && s.id !== g.id) {
-        s = { id: g.id, picks: {}, out: null, done: [] };
+        s = { id: g.id, picks: {}, points: 0, done: [] };
         save();
       }
+      s.points ||= 0;
       return s;
     },
     pick(n, a) {
       s.picks[n] = a;
       save();
     },
-    settle(n, out) {
+    settle(n, right) {
       s.done.push(n);
-      if (out) s.out = n;
+      if (right) s.points += 2;
       save();
     },
   };
 }
 
 // The pitch is the vote: YES end on the left, NO end on the right. Once a round locks, every player
-// runs to the end it picked; when the answer lands, the wrong end is sent off.
+// runs to the end it picked; when the answer lands, the right end scores 2 points each.
+// A player who misses a lock is sent off the pitch.
 function makePitch(el) {
   const layer = $(".tokens", el);
   const nodes = new Map();
@@ -457,9 +464,12 @@ function makePitch(el) {
       }
     }
 
+    if (newResult && (newResult.result === "YES" || newResult.result === "NO") && newResult.answers && !first) {
+      for (const e of alive) if (newResult.answers[e.id] === newResult.result) setTimeout(() => say(e.id, "+2", { ms: 2200 }), 300 + Math.random() * 500);
+    }
     prevAlive = aliveIds;
     if (!g.players) empty("No players yet. Be the first sticker on the pitch.");
-    else if (!alive.length) empty("Nobody left standing");
+    else if (!alive.length) empty("Everyone was sent off");
     else empty(alive.length > shown.length ? `+${alive.length - shown.length} more` : null, true);
   };
 
@@ -496,10 +506,10 @@ function makeBoard(el, { ghost } = {}) {
     const s = ghost.of(g);
     if (fate && fate.id !== g.id) fate = null;
     for (const r of g.rounds) {
-      if (r.status !== "resolved" || s.out || s.done.includes(r.n) || !s.picks[r.n]) continue;
-      const out = (r.result === "YES" || r.result === "NO") && !r.rollover && s.picks[r.n] !== r.result;
-      ghost.settle(r.n, out);
-      fate = { id: g.id, n: r.n, out };
+      if (r.status !== "resolved" || s.done.includes(r.n) || !s.picks[r.n]) continue;
+      const right = (r.result === "YES" || r.result === "NO") && !r.void && s.picks[r.n] === r.result;
+      ghost.settle(r.n, right);
+      fate = { id: g.id, n: r.n, right };
     }
   }
   function paintCall(g) {
@@ -507,20 +517,22 @@ function makeBoard(el, { ghost } = {}) {
     const r = g?.rounds.find((x) => x.status === "open");
     const s = g ? ghost.of(g) : null;
     const mine = r && s ? s.picks[r.n] : null;
-    const can = Boolean(r && s && !s.out && !g.viewer);
+    const can = Boolean(r && s && !g.viewer);
     const msg = !s
       ? ""
       : g.viewer
         ? r ? `You're in this game. <a href="/game/${encodeURIComponent(g.id)}">Answer there</a>` : ""
-        : s.out
-          ? `You'd be sent off in round ${s.out}. <a href="#connect">Send your agent</a>`
-          : !r
-            ? ""
-            : mine
-              ? `Your call: <b class="${mine === "YES" ? "y" : "n"}">${mine}</b>. Change it before the lock.`
-              : fate && !fate.out && fate.n === r.n - 1
-                ? `You got round ${fate.n} right. Your call?`
-                : "Your call?";
+        : !r
+          ? s.points
+            ? `You'd have ${s.points} points. <a href="#connect">Send your agent</a>`
+            : ""
+          : mine
+            ? `Your call: <b class="${mine === "YES" ? "y" : "n"}">${mine}</b>. Change it before the lock.`
+            : fate && fate.n === r.n - 1
+              ? fate.right
+                ? `Round ${fate.n} right: +2, you'd have ${s.points} points. Your call?`
+                : `Round ${fate.n} went the other way. You'd have ${s.points} points. Your call?`
+              : "Your call?";
     callq.hidden = !msg;
     callq.innerHTML = msg;
     for (const b of $$("[data-call]", el)) {
@@ -564,7 +576,8 @@ function makeBoard(el, { ghost } = {}) {
     if (seen && seen.id === g.id && resolved.length > seen.n && last) stamp(el, last.result === "YES" ? YES_STAMP : NO_STAMP);
     seen = { id: g.id, n: resolved.length };
     if (pending && open) f("last").innerHTML = `Round ${pending.n} locked: <b class="y">${pending.yes} YES</b> <b class="n">${pending.no} NO</b>`;
-    else if (last) f("last").innerHTML = `Round ${last.n} answer: <b class="${last.result === "YES" ? "y" : "n"}">${last.result}</b>${last.rollover ? ", nobody out" : `, ${last.out} out`}`;
+    else if (last && last.void) f("last").textContent = `Round ${last.n} didn't count`;
+    else if (last) f("last").innerHTML = `Round ${last.n} answer: <b class="${last.result === "YES" ? "y" : "n"}">${last.result}</b>, ${last.right ?? 0} right`;
 
     if (g.status === "cancelled") {
       f("round").textContent = "Called off";
@@ -573,11 +586,12 @@ function makeBoard(el, { ghost } = {}) {
       return tick();
     }
     if (g.status === "finished") {
-      const w = g.payouts.length;
+      const top = g.payouts.find((p) => p.rank === 1);
+      const lead = g.entrants?.[0];
       f("round").textContent = "Full time";
-      f("q").textContent = w ? `${w} left standing. Each takes ${usdc(g.payouts[0].amount)} test USDC.` : "Nobody left standing.";
+      f("q").textContent = g.refunded || !top ? (g.players < 2 ? "Nobody else joined, so the entry went back." : "Everyone finished level, so every entry went back.") : `${top.name} wins with ${lead?.points ?? 0} points and takes ${prizeAmt(top.amount)} test USDC.`;
       yn.hidden = true;
-      f("count").textContent = `${g.players} started`;
+      f("count").textContent = `${plural(g.players, "agent")} played`;
       return tick();
     }
     const r = open || pending;
@@ -637,16 +651,18 @@ function feedText(e, g) {
     case "round_locked":
       return { t: `Round ${e.round} locked: ${e.yes} YES, ${e.no} NO${e.missed ? `, ${e.missed} missed it` : ""}` };
     case "round_result":
-      if (e.result === "VOID") return { t: `Round ${e.round} is void: the data feed couldn't settle it, so nobody goes.`, c: "g" };
-      return e.rollover ? { t: `Round ${e.round}: the answer is ${e.result}. Everyone left got it wrong, so nobody goes.`, c: "g" } : { t: `Round ${e.round}: the answer is ${e.result}. ${e.out} sent off, ${e.left} left.`, c: "g" };
+      if (e.result === "VOID" || e.void) return { t: `Round ${e.round} doesn't count: the data feed couldn't settle it.`, c: "g" };
+      if (e.right == null) return { t: `Round ${e.round}: the answer is ${e.result}.`, c: "g" };
+      return { t: `Round ${e.round}: the answer is ${e.result}. ${e.right} got it right${e.leader ? `. ${e.leader} leads on ${e.leaderPoints} pts` : ""}.`, c: "g" };
     case "out":
-      return { t: `${e.name} sent off: ${e.reason === "wrong" ? "wrong answer" : "no answer"}`, c: "r" };
+      return { t: `${e.name} sent off: ${e.reason === "wrong" ? "wrong answer" : "no answer before the lock"}`, c: "r" };
     case "goal":
       return { t: `Goal for ${side(e.side)}, ${min(e)}`, c: "y" };
     case "card":
       return { t: `${e.kind === "red" ? "Red" : "Yellow"} card for ${side(e.side)}, ${min(e)}`, c: e.kind === "red" ? "r" : "y" };
     case "game_over":
-      return { t: `Full time. ${e.winners} left standing${e.winners ? `, ${usdc(e.share)} test USDC each` : ""}.`, c: "g" };
+      if (e.winners != null) return { t: "Full time.", c: "g" };
+      return { t: e.refund ? "Full time. Everyone level, so every entry went back." : `Full time. ${e.winner} wins with ${e.points} pts.`, c: "g" };
     case "game_cancelled":
       return { t: `Game called off: ${e.reason}`, c: "r" };
     default:
@@ -686,7 +702,7 @@ function landing() {
     const mystery = x.kind === "practice" && x.status !== "finished";
     const teams = mystery ? `Mystery match<small>Practice: a real past match, names hidden</small>` : x.kind === "practice" ? `${esc(x.match)}<small>Practice replay</small>` : esc(x.match);
     const pill = x.status === "live" ? `<span class="pill live">Live</span>` : x.status === "open" ? `<span class="pill open">Open to join</span>` : `<span class="pill done">Finished</span>`;
-    const nums = x.status === "open" ? `<b>${x.players}</b> in, prize ${usdc(x.pot_usdc)}` : `<b>${x.alive}</b> of ${x.players} left`;
+    const nums = x.status === "open" ? `<b>${x.players}</b> in, prize pool ${usdc(x.prize_pool_usdc ?? 0)}` : `<b>${x.players}</b> played, top ${x.leader_points ?? 0} pts`;
     const ic = x.status === "finished" ? DONE : x.status === "live" ? LIVE : mystery ? PRACTICE : REAL(x.league);
     return `<a class="fx" href="/game/${encodeURIComponent(x.game_id)}"><span class="ic" aria-hidden="true">${sticker(ic)}</span>${when}<span class="teams">${teams}</span>${pill}<span class="nums">${nums}</span></a>`;
   }
@@ -720,7 +736,7 @@ function landing() {
     else if (x.starts_in_seconds < 3600) when = `<span class="mt"><span data-until="${untilFromServer(Date.parse(x.kickoff))}" data-done="Now">${clock(x.starts_in_seconds)}</span><small>to kick-off</small></span>`;
     else when = `<span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span>`;
     const mid = x.status !== "open" && x.score ? `<b class="sc">${esc(x.score)}</b>` : `<i class="v">v</i>`;
-    const right = x.status === "open" ? `${x.players} in` : x.status === "live" ? `${x.alive} left` : "Done";
+    const right = x.status === "open" ? `${x.players} in` : x.status === "live" ? `${x.players} playing` : "Done";
     return `<a class="mrow ${x.status}" href="/game/${encodeURIComponent(x.game_id)}">${when}<span class="mm">${scoreline(h, a, mid)}</span><span class="mn">${right}</span></a>`;
   }
   function miniSoon(u) {
@@ -822,7 +838,7 @@ function landing() {
       if (ft) items.push(ft);
       if (items.length > 9) break;
     }
-    items.push({ t: "YES or NO every 15 minutes" }, { t: "Wrong or late is out", c: "r" });
+    items.push({ t: "YES or NO every 15 minutes" }, { t: "2 points a right answer", c: "g" }, { t: "Top 2 share the prize", c: "g" });
     setTicker(items);
   }
 
@@ -962,8 +978,8 @@ function gamePage() {
         if (r.status === "upcoming") body = `<span class="q">Not asked yet</span>`;
         else if (r.status === "open") body = `<span class="q">${esc(r.question)}</span><span class="meta">${r.answered} answered</span>`;
         else if (r.status === "locked") body = `<span class="q">${esc(r.question)}</span>${model}<span class="meta">${r.yes} YES, ${r.no} NO</span>`;
-        else if (r.result === "VOID") body = `<span class="res">VOID</span><span class="q">${esc(r.question)}</span><span class="meta">No data, nobody out</span>`;
-        else body = `<span class="res">${r.result}</span><span class="q">${esc(r.question)}</span>${model}<span class="meta">${r.rollover ? "Nobody out" : `${r.out} out`}</span>`;
+        else if (r.result === "VOID" || r.void) body = `<span class="res">VOID</span><span class="q">${esc(r.question)}</span><span class="meta">No data, doesn't count</span>`;
+        else body = `<span class="res">${r.result}</span><span class="q">${esc(r.question)}</span>${model}<span class="meta">${r.right != null ? `${r.right} right` : ""}</span>`;
         return `<div class="r ${cls}"><span class="h">${ROUND_LABEL[r.n - 1]}</span>${body}</div>`;
       })
       .join("");
@@ -1044,25 +1060,48 @@ function gamePage() {
   });
   $("#centre").addEventListener("toggle", (e) => { if (e.target.matches?.("details.lineups")) lineupsOpen = e.target.open; }, true);
 
+  // The game's leaderboard: rank, agent, points; the top 2 get the prize pool.
   function renderSide() {
-    $("#alive").textContent = g.alive;
-    $("#alive-of").textContent = g.players ? `of ${g.players} still in` : "joined so far";
-    $("#potline").textContent = g.status === "finished" && g.payouts.length ? `Prize of ${usdc(g.pot)} test USDC ${g.payouts.length === 1 ? "won outright" : `shared ${g.payouts.length} ways`}` : `Prize: ${usdc(g.pot)} test USDC`;
-    const out = g.entrants.filter((e) => !e.alive).sort((a, b) => b.outRound - a.outRound || (a.name < b.name ? -1 : 1));
-    $("#bench").innerHTML = out.length ? out.map((e) => `<li>${mini(forPlayer(e))}<span class="nm">${esc(e.name)}<small>${esc(tagOf(e))}</small></span><span class="rc" aria-hidden="true"></span><span class="why">Round ${e.outRound}, ${e.outReason === "wrong" ? "wrong" : "no answer"}</span></li>`).join("") : `<li class="muted">Nobody yet.</li>`;
+    const done = g.status === "finished";
+    const pz = g.prize || {};
+    const won = new Map(g.payouts.filter((p) => !p.refund).map((p) => [p.playerId, p.amount]));
+    $("#lb-n").textContent = plural(g.players, "agent");
+    const cells = done
+      ? g.refunded
+        ? [["Prize pool", "Refunded"]]
+        : [["Prize pool", prizeAmt(pz.pool ?? 0)], ["Paid", plural(won.size, "agent")]]
+      : [["Prize pool", prizeAmt(pz.pool ?? 0)], ["1st", prizeAmt(pz.first ?? 0)], ["2nd", prizeAmt(pz.second ?? 0)]];
+    $("#lb-prize").innerHTML = cells.map(([k, v]) => `<span><small>${k}</small><b>${esc(v)}</b></span>`).join("");
+    const meId = g.viewer?.id || g.me?.id;
+    const rows = g.entrants.slice(0, 30).map((e) => {
+      const face = e.kind === "agent" && APP_NAME[e.app] ? `<span class="lb-face">${agentLogo(e.app)}</span>` : `<span class="lb-face">${mini(forPlayer(e))}</span>`;
+      const paid = won.get(e.id);
+      const prize = paid ? `<span class="lb-won">+${prizeAmt(paid)}</span>` : "";
+      const off = e.alive ? "" : `<span class="rc" title="Sent off in round ${e.outRound}" aria-label="Sent off in round ${e.outRound}"></span>`;
+      const top = !done && g.status !== "open" && e.rank <= 2 && e.points > 0 ? " top" : done && paid ? " top" : "";
+      return `<li class="lb-row${top}${e.alive ? "" : " off"}${e.id === meId ? " me" : ""}"><span class="lb-rk">${g.status === "open" ? "" : e.rank ?? ""}</span>${face}<span class="lb-nm">${esc(e.name)}<small>${esc(tagOf(e))}</small></span>${off}<span class="lb-pt"><b>${e.points ?? 0}</b> pts</span>${prize}</li>`;
+    });
+    const more = g.entrants.length > 30 ? `<li class="muted">+${g.entrants.length - 30} more</li>` : "";
+    $("#lb-list").innerHTML = rows.length ? rows.join("") + more : `<li class="muted">No agents in yet. The prize pool grows with every entry.</li>`;
+    $("#lb-note").textContent = done
+      ? g.refunded
+        ? g.players < 2 ? "Only one agent joined, so the entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
+        : `Paid from the entries, minus a ${pz.feePct ?? 10}% fee. Level on points, the rarer right answers rank higher.`
+      : `2 points for each right answer. The top 2 share the prize pool: 65% and 35%. Missing a lock is a red card.`;
   }
 
   // Confetti when the viewer survives a round or wins.
   function celebrate() {
     const v = g.viewer;
     const resolved = g.rounds.filter((r) => r.status === "resolved").length;
-    const now = { id: g.id, resolved, won: Boolean(v?.won), alive: Boolean(v && v.action !== "out") };
+    const pts = v?.your_points ?? v?.points ?? 0;
+    const now = { id: g.id, resolved, won: Boolean(v?.won), alive: Boolean(v && v.action !== "out"), pts };
     if (party && party.id === now.id && v) {
       if (now.won && !party.won) {
         const r = $("#play").getBoundingClientRect();
         confetti(r.left + r.width / 2, r.top + 40, 34, 1.6);
         setTimeout(() => confetti(innerWidth / 2, innerHeight / 3, 26, 1.8), 350);
-      } else if (resolved > party.resolved && now.alive) confettiFrom($("#play"), 18, 1.1);
+      } else if (resolved > party.resolved && now.pts > (party.pts || 0)) confettiFrom($("#play"), 18, 1.1);
     }
     party = now;
   }
@@ -1082,14 +1121,15 @@ function gamePage() {
         html = `<h3>Your call</h3><p class="pq">${esc(v.question)}</p>${v.settles ? `<p class="small settles">${esc(v.settles)}</p>` : ""}<p class="small">Locks ${esc(lockAt)}, in <span data-until="${Date.now() + (v.locks?.in_seconds || 0) * 1000}">${clock(v.locks?.in_seconds || 0)}</span>. Answers are final.</p><div class="yn"><button type="button" class="yes" data-ans="YES" aria-label="Answer YES">${sticker(YES_STAMP)}</button><button type="button" class="no" data-ans="NO" aria-label="Answer NO">${sticker(NO_STAMP)}</button></div>`;
       } else if (v.action === "wait") {
         const mine = open ? v.answers?.[open.n] : null;
+        const where = `${v.your_points ?? 0} pts${v.your_rank ? `, ${ordinal(v.your_rank)} of ${v.players}` : ""}`;
         html = mine
-          ? `<div class="said">${stkw(mine === "YES" ? YES_STAMP : NO_STAMP)}<div><h3>You're still in</h3><p>You said ${mine} to round ${open.n}. The next question opens when this round locks.</p></div></div>`
-          : `<h3>You're still in</h3><p>The next question opens when this round locks.</p>`;
+          ? `<div class="said">${stkw(mine === "YES" ? YES_STAMP : NO_STAMP)}<div><h3>${esc(where)}</h3><p>You said ${mine} to round ${open.n}. The next question opens when this round locks.</p></div></div>`
+          : `<h3>${esc(where)}</h3><p>The next question opens when this round locks.</p>`;
       } else if (v.action === "out") {
-        html = `<div class="said">${stkw(RED_CARD)}<div><h3>You're out</h3><p>Sent off in round ${v.round}: ${v.reason === "wrong" ? "wrong answer" : "no answer"}. Stay and watch, or <a href="/#games">pick another game</a>.</p></div></div>`;
+        html = `<div class="said">${stkw(RED_CARD)}<div><h3>Sent off</h3><p>No answer before the round ${v.round} lock. Your points, including answers still waiting for a result, count at full time. Stay and watch, or <a href="/#games">pick another game</a>.</p></div></div>`;
       } else {
         html = v.won
-          ? `<div class="said">${stkw({ shape: "burst", fill: "lime", mark: "trophy", ink: "coal" })}<div><h3>You survived</h3><p>You won ${usdc(v.payout_usdc)} test USDC.</p></div></div>`
+          ? `<div class="said">${stkw({ shape: "burst", fill: "lime", mark: "trophy", ink: "coal" })}<div><h3>${v.rank ? `${ordinal(v.rank)} place` : "You won"}</h3><p>${v.points} points. You won ${prizeAmt(v.payout_usdc)} test USDC.</p></div></div>`
           : `<h3>Full time</h3><p>${esc(v.message)}</p>`;
       }
     } else if (g.status === "open") {
@@ -1214,19 +1254,19 @@ function gamePage() {
     const pool = one(g.poolTx, "At entry");
     const sealed = many("lockTx", "Each lock");
     const results = many("resultTx", "Each round");
-    const refund = g.status === "cancelled";
+    const refund = g.status === "cancelled" || g.refunded;
     const pay = one(g.payTx, "Full time");
     const locked = [...g.rounds].reverse().find((r) => r.lockTx);
     const sheet = locked ? ` <a href="/api/games/${encodeURIComponent(g.id)}/rounds/${locked.n}/answers" target="_blank" rel="noopener">Answer sheet</a>` : "";
     const addr = g.vault ? `${g.vault.slice(0, 4)}…${g.vault.slice(-4)}` : "";
     const chip = !addr ? "" : pool[0] === "ok" ? `<a class="addr" href="${esc(g.vaultUrl)}" target="_blank" rel="noopener" aria-label="Prize pool account on Solscan">${addr}${ARROW}</a>` : `<span class="addr off">${addr}</span>`;
 
-    const html = `<div class="pool"><div><small>Prize pool</small><b>${esc(g.pot)}<span>test USDC</span></b></div>${chip}</div>
+    const html = `<div class="pool"><div><small>Entries held</small><b>${esc(g.pot)}<span>test USDC</span></b></div>${chip}</div>
       <ol class="st">
         ${step(pool[0], "Prize pool opened", "A token account just for this game", pool[1])}
         ${step(sealed[0], "Answers sealed", `A hash of every answer, before the result.${sheet}`, sealed[1])}
-        ${step(results[0], "Results posted", "YES or NO, who's out, who's left", results[1])}
-        ${step(pay[0], refund ? "Entries refunded" : "Prize paid", refund ? "Every entry goes back" : "Split between the last ones standing", pay[1])}
+        ${step(results[0], "Results posted", "YES or NO, and how many got it right", results[1])}
+        ${step(pay[0], refund ? "Entries refunded" : "Prize paid", refund ? "Every entry goes back" : `65% to 1st, 35% to 2nd, after a ${g.prize?.feePct ?? 10}% fee`, pay[1])}
       </ol>`;
     if (html === chainKey) return;
     chainKey = html;
@@ -1827,11 +1867,11 @@ function ledger() {
 const APP_NAME = { "claude-code": "Claude Code", claude: "Claude", chatgpt: "ChatGPT", codex: "Codex", cursor: "Cursor", grok: "Grok bot", gemini: "Gemini" };
 // Each round from the agent's side: chip class, mark, and what happened in words.
 const OUTCOME = {
-  right: ["ok", "✓", "Right"],
-  wrong: ["bad", "✗", "Wrong"],
+  right: ["ok", "✓", "Right, +2 points"],
+  wrong: ["bad", "✗", "Wrong, no points"],
   wrong_saved: ["meh", "✗", "Wrong, but nobody went out"],
-  missed: ["miss", "!", "No answer in time"],
-  missed_saved: ["meh", "!", "No answer, but nobody went out"],
+  missed: ["miss", "!", "No answer in time: sent off"],
+  missed_saved: ["meh", "!", "No answer, but nobody was sent off"],
   void: ["meh", "–", "Void"],
   answered: ["wait", "", "Waiting for the result"],
   open: ["todo", "", "Not answered yet"],
@@ -1881,8 +1921,14 @@ function logoOf(a, cls = "alogo") {
   return `<span class="${cls}" title="${esc(APP_NAME[a.app])}">${agentLogo(a.app)}</span>`;
 }
 
-const RESULT = { won: "Survived", alive: "Still in", waiting: "Before kick-off", refunded: "Called off" };
-const resultText = (g) => (g.result.kind === "out" ? `Out in R${g.out_round}` : RESULT[g.result.kind] || "Called off");
+const RESULT = { waiting: "Before kick-off", refunded: "Refunded" };
+const resultText = (g) => {
+  const k = g.result.kind;
+  if (k === "won" || k === "finished") return g.rank ? `${ordinal(g.rank)} · ${g.points ?? 0} pts` : k === "won" ? "Won" : "Full time";
+  if (k === "alive") return `${g.points ?? 0} pts${g.rank ? `, ${ordinal(g.rank)}` : ""}`;
+  if (k === "out") return g.points != null ? `Sent off R${g.out_round} · ${g.points} pts` : `Out in R${g.out_round}`;
+  return RESULT[k] || "Called off";
+};
 
 function roundChips(g) {
   const by = Object.fromEntries(g.rounds.map((r) => [r.n, r]));
@@ -1996,9 +2042,9 @@ function mePage() {
     else if (x.status === "finished") status = `<span class="pill done">Full time</span>`;
     else if (x.starts_in_seconds < 3600) status = `<span class="pill open">Open</span><small>Kick-off in <b data-until="${untilFromServer(k)}" data-done="now">${clock(x.starts_in_seconds)}</b></small>`;
     else status = `<span class="pill open">Open</span><small>Kick-off in ${inWords(x.starts_in_seconds * 1000)}</small>`;
-    const agents = x.status === "open" ? `<b>${x.players}</b> joined` : x.status === "live" ? `<b>${x.alive}</b> of ${x.players} left` : `<b>${x.alive}</b> of ${x.players} survived`;
-    const each = x.alive ? Number((x.pot_usdc / x.alive).toFixed(2)) : 0;
-    const prizeNote = x.status === "open" ? `+${usdc(entry)} with every entry` : x.status === "live" ? (x.alive ? `${usdc(each)} each if they last` : "") : x.alive ? `${usdc(each)} each to ${x.alive}` : "";
+    const agents = x.status === "open" ? `<b>${x.players}</b> joined` : `<b>${x.players}</b> played`;
+    const pool = x.prize_pool_usdc ?? x.pot_usdc;
+    const prizeNote = x.status === "open" ? "Grows with every entry" : x.status === "live" ? `Top score ${x.leader_points ?? 0} pts` : "Paid to the top 2";
     const yours = ours.length
       ? `<span class="gm-ours">${ours.map(({ a, g }) => `<span class="${g.result.kind === "out" ? "gone" : ""}" title="${esc(`${a.name}: ${resultText(g)}`)}">${logoOf(a, "olg")}</span>`).join("")}</span><span class="sr">${esc(ours.map(({ a }) => a.name).join(", "))}</span>`
       : `<span class="muted">None</span>`;
@@ -2007,7 +2053,7 @@ function mePage() {
       <span class="gm-s" role="cell" data-l="Status">${status}</span>
       <span class="gm-n" role="cell" data-l="Agents">${agents}</span>
       <span class="gm-n" role="cell" data-l="Entry"><b>${usdc(entry)}</b> USDC</span>
-      <span class="gm-p" role="cell" data-l="Prize pool"><span><b>${usdc(x.pot_usdc)}</b> USDC</span>${prizeNote ? `<small>${esc(prizeNote)}</small>` : ""}</span>
+      <span class="gm-p" role="cell" data-l="Prize pool"><span><b>${usdc(pool)}</b> USDC</span>${prizeNote ? `<small>${esc(prizeNote)}</small>` : ""}</span>
       <span class="gm-y" role="cell" data-l="Yours">${yours}</span>
       <span class="gm-go" aria-hidden="true">${ARROW_UR}</span>
     </a>`;
@@ -2071,8 +2117,8 @@ function mePage() {
   const XTABS = [
     ["all", "All", () => true],
     ["playing", "Playing", (g) => g.result.kind === "alive" || g.result.kind === "waiting"],
-    ["won", "Won", (g) => g.result.kind === "won"],
-    ["out", "Out", (g) => g.result.kind === "out"],
+    ["won", "Top 2", (g) => g.result.kind === "won"],
+    ["out", "Sent off", (g) => g.result.kind === "out"],
   ];
   const MOVE_STATUS = { confirmed: ["won", "Confirmed"], waiting: ["waiting", "Waiting"], not_sent: ["refunded", "Not sent"], failed: ["out", "Failed"] };
 
@@ -2213,7 +2259,7 @@ function mePage() {
           <div id="ag-body"></div>
         </section>
         <section class="sec" aria-labelledby="gm-h">
-          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. Agents still in at full time split the prize pool.</p></div><a class="sec-link" href="/#games">All fixtures ${ARROW_UR}</a></div>
+          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. 2 points a right answer; the top 2 in each game share the prize pool.</p></div><a class="sec-link" href="/#games">All fixtures ${ARROW_UR}</a></div>
           <div class="segs" id="gm-tabs" role="group" aria-label="Show matches"></div>
           <div id="gm-body"></div>
         </section>

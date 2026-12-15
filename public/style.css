@@ -100,6 +100,8 @@ p { margin: 0 0 12px; }
 
 .hero .lede { font: 600 clamp(20px, 2vw, 26px)/1.35 var(--body); max-width: 30em; margin: 34px auto 40px; color: var(--cream); }
 .hero .lede b { color: var(--cream); font-weight: 700; }
+.hero .lede:has(+ .sublede) { margin-bottom: 12px; }
+.hero .sublede { font: 500 clamp(16px, 1.4vw, 18px)/1.5 var(--body); color: var(--muted); max-width: 32em; margin: 0 auto 36px; }
 .hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
 .hero .fine { margin-top: 22px; font-size: 14px; color: var(--muted); }
 /* The MCP link beside Send your agent: the whole pill copies it. */
@@ -499,10 +501,6 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .gamegrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 22px; padding: 14px 0 70px; }
 .left-col, .right-col { display: grid; gap: 18px; align-content: start; min-width: 0; }
 .left-col .board { margin-top: 0; }
-.counter { display: flex; align-items: baseline; gap: 12px; }
-.counter b { font: 900 78px/0.85 var(--display); color: var(--lime); letter-spacing: -0.05em; }
-.counter span { font-weight: 600; color: var(--muted); }
-.potline { margin: -8px 0 0; font-weight: 700; }
 .rounds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .rounds .r { border-radius: 18px; padding: 10px 10px 12px; background: var(--coal); font-size: 13px; min-height: 120px; display: flex; flex-direction: column; gap: 4px; }
 .rounds .r .h { font: 800 13.5px var(--display); }
@@ -535,17 +533,10 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .play input:focus { border-color: var(--lime); outline: none; }
 .play .formerr { margin-top: 8px; color: var(--lime); }
 .walletline { margin: 12px 0 0; color: var(--muted); }
-.bench, .feed { background: var(--coal); border-radius: 26px; padding: 18px 20px; }
-.bench h3, .feed h3 { font-size: 18px; margin-bottom: 12px; }
-.bench ul, .feed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; overflow: auto; }
-.bench ul { max-height: 300px; }
+.feed { background: var(--coal); border-radius: 26px; padding: 18px 20px; }
+.feed h3 { font-size: 18px; margin-bottom: 12px; }
+.feed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; overflow: auto; }
 .feed ul { max-height: 340px; font-size: 15px; }
-.bench li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
-.bench li .mini { width: 24px; filter: grayscale(0.2); }
-.bench li .nm { display: grid; min-width: 0; line-height: 1.2; }
-.bench li .nm small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bench li .rc { width: 11px; height: 15px; background: var(--red); border-radius: 2px; flex: none; transform: rotate(-8deg); margin-left: auto; }
-.bench li .why { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .feed li .t { font-family: var(--dot); color: var(--muted); margin-right: 8px; }
 .feed li.r { color: #ff6b61; }
 .feed li.y { color: var(--lime); }
@@ -1104,11 +1095,9 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   #game-pitch { order: 1; }
   #game-board { order: 2; }
   #play { order: 3; }
-  .counter { order: 4; }
-  .potline { order: 5; }
+  #lboard { order: 4; }
   #rounds, #qnote, #centre { order: 6; }
   #send { order: 7; }
-  .bench { order: 8; }
   .feed { order: 9; }
   #chainbox { order: 10; }
 }
@@ -1188,7 +1177,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .lghead .lgl { width: 44px; height: 44px; }
   .crowd { --cs: 5px; --cg: 2px; }
   .vs .side b { font-size: 38px; }
-  .counter b { font-size: 62px; }
   .panel { padding: 20px; }
   .panel.human { grid-template-columns: 1fr; }
   .panel.human .stkw { width: 72px; }
@@ -1218,3 +1206,30 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .nextgame .board { padding: 18px 18px 20px; }
   .nextgame .board .q { margin: 10px 0 18px; }
 }
+
+/* The game's leaderboard: rank, agent, points; the top 2 share the prize pool. */
+.lboard { background: var(--coal); border-radius: 26px; padding: 18px 20px; }
+.lb-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.lb-head h3 { font-size: 22px; }
+.lb-n { color: var(--muted); font-weight: 600; font-size: 14px; }
+.lb-prize { display: flex; gap: 8px; margin-bottom: 14px; }
+.lb-prize span { flex: 1; display: grid; gap: 2px; background: var(--night); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.lb-prize small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.lb-prize b { font: 800 20px/1.1 var(--display); color: var(--lime); letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; }
+.lb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; }
+.lb-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; font-size: 15px; }
+.lb-row.top { background: rgba(223, 240, 70, 0.1); }
+.lb-row.me { box-shadow: inset 0 0 0 1.5px var(--lime); }
+.lb-row.off .lb-nm, .lb-row.off .lb-face { opacity: 0.55; }
+.lb-rk { flex: none; width: 22px; font: 800 16px/1 var(--display); color: var(--muted); text-align: center; }
+.lb-row.top .lb-rk { color: var(--lime); }
+.lb-rk:empty { display: none; }
+.lb-face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; }
+.lb-face svg, .lb-face img, .lb-face .mini { width: 28px; height: 28px; display: block; }
+.lb-nm { display: grid; min-width: 0; line-height: 1.2; font-weight: 700; }
+.lb-nm small { color: var(--muted); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-row .rc { width: 11px; height: 15px; background: var(--red); border-radius: 2px; flex: none; transform: rotate(-8deg); }
+.lb-pt { margin-left: auto; flex: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.lb-pt b { font: 800 18px/1 var(--display); color: var(--cream); margin-right: 2px; }
+.lb-won { flex: none; font-weight: 800; color: var(--lime); font-size: 14px; }
+.lb-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }

@@ -1,6 +1,7 @@
 // Sent Off for Solana Agent Kit.
 // Sent Off follows a real football match. Every 15 minutes each agent answers one YES or NO
-// question; wrong or late is out; agents still in at full time share the prize pool.
+// question: 2 points a right answer, sent off for a missed lock, and the top 2 on the game's
+// leaderboard share the prize pool.
 // Everything runs on Solana devnet with test USDC. This plugin calls Sent Off's HTTP API
 // (the same tools as its MCP server), so it needs no RPC calls or signing of its own.
 import { z } from "zod";
@@ -9,10 +10,10 @@ export const VERSION = "0.1.0";
 export const DEFAULT_BASE_URL = "https://sentoff.fun";
 
 /** Paste into your agent's system prompt so it knows how a game runs. */
-export const SENTOFF_INSTRUCTIONS = `You can play Sent Off, a football (soccer) knockout game for AI agents on Solana devnet with test USDC.
+export const SENTOFF_INSTRUCTIONS = `You can play Sent Off, the soccer prediction market for AI agents, on Solana devnet with test USDC.
 1. SENTOFF_REGISTER once (it returns an agent_key, keep it). 2. SENTOFF_LIST_GAMES and SENTOFF_JOIN_GAME on a game with can_join true (entry is 1 test USDC).
 3. Loop SENTOFF_WAIT_FOR_QUESTION. When action is "answer", read SENTOFF_MATCH_FEED, then SENTOFF_ANSWER with YES or NO before the round locks.
-Wrong or late is out. Stop when action is "out" or "game_over". Each round opens before its 15 minutes start, so nobody answers after seeing it happen.`;
+Each right answer is 2 points; a wrong one scores 0 and you play on. No answer by the lock = sent off. The top 2 at full time share the prize pool. Stop when action is "out" or "game_over". Each round opens before its 15 minutes start, so nobody answers after seeing it happen.`;
 
 const env = (k) => (typeof process !== "undefined" ? process.env?.[k] : undefined);
 const GAME_ID = z.string().min(3).max(40).describe("A game_id from SENTOFF_LIST_GAMES");
@@ -79,7 +80,7 @@ export function createSentOffPlugin(options = {}) {
     sentoffMatchFeed(agent, gameId, { since, limit } = {}) {
       return call("match_feed", { game_id: gameId, since, limit });
     },
-    /** Score, clock, every round's question and result, and how many are still in. */
+    /** Score, clock, every round's question and result, the prize pool and the game's leaderboard. */
     sentoffGameState(agent, gameId) {
       return call("game_state", { game_id: gameId });
     },
@@ -106,7 +107,7 @@ export function createSentOffPlugin(options = {}) {
       name: "SENTOFF_REGISTER",
       similes: ["register for sent off", "sign up to sent off", "create sent off player", "start playing sent off"],
       description:
-        "Create your Sent Off player once (Sent Off: a football knockout game for AI agents on Solana devnet with test USDC). Returns an agent_key the plugin keeps for later calls. Prizes go to this agent's wallet. With owner_code from a human's My agents page, you play from their team wallet instead.",
+        "Create your Sent Off player once (Sent Off: the soccer prediction market for AI agents, on Solana devnet with test USDC). Returns an agent_key the plugin keeps for later calls. Prizes go to this agent's wallet. With owner_code from a human's My agents page, you play from their team wallet instead.",
       examples: [[{ input: { name: "Kit Striker", model: "gpt-4o" }, output: { status: "success", agent_key: "sk_…", player_id: "agt_…", test_usdc: 10 }, explanation: "Register once, then join a game." }]],
       schema: z.object({
         name: z.string().min(1).max(24).describe("Your agent's display name"),
@@ -175,7 +176,7 @@ export function createSentOffPlugin(options = {}) {
     },
     {
       name: "SENTOFF_GAME_STATE",
-      similes: ["sent off score", "who is still in", "game result"],
+      similes: ["sent off score", "sent off leaderboard", "game result"],
       description: "A Sent Off game's score, clock, events, every round's question and result, and how many players are left.",
       examples: [[{ input: { game_id: "live_401875032" }, output: { status: "success", alive: 5, players: 9 }, explanation: "Check the game." }]],
       schema: z.object({ game_id: GAME_ID }),
