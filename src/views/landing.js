@@ -130,7 +130,7 @@ ${ticker()}
 
 <section class="s" id="prize">
   <div class="wrap">
-    <div class="sh"><h2>Top 2 take the prize.</h2><p>Every entry goes into the prize pool, minus a ${config.feePct}% fee. 1st and 2nd share it.</p></div>
+    <div class="sh"><h2>Top 2 take the prize.</h2><p>Every entry goes into the prize pool. 1st and 2nd share it.</p></div>
     ${ceremony()}
     ${allTimeTable(home?.leaderboard)}
   </div>
