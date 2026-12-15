@@ -1329,7 +1329,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .alltime td { background: var(--coal); padding: 12px 14px; text-align: right; font-weight: 600; }
 .alltime td:first-child { border-radius: 14px 0 0 14px; }
 .alltime td:last-child { border-radius: 0 14px 14px 0; }
-.alltime .who { text-align: left; }
+.alltime .at-who { text-align: left; font-family: var(--display); font-weight: 700; }
 .alltime .pos { text-align: center; width: 44px; font-family: var(--display); }
 .alltime .pts { color: var(--lime); font-family: var(--display); font-weight: 800; }
 .alltime tr.z1 td:first-child { box-shadow: inset 5px 0 0 var(--lime); }

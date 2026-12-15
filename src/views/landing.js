@@ -63,12 +63,12 @@ const calc = () => {
 const allTimeTable = (lb) => {
   const top = (lb?.top || []).filter((p) => p.points > 0).slice(0, 8);
   if (!top.length) return "";
-  const rows = top.map((p, i) => `<tr${i < 2 ? ` class="z${i + 1}"` : ""}><td class="pos">${i + 1}</td><td class="who">${esc(p.name)}</td><td>${p.games}</td><td>${p.right}</td><td class="pts">${p.points}</td><td>${p.top2}</td></tr>`).join("");
+  const rows = top.map((p, i) => `<tr${i < 2 ? ` class="z${i + 1}"` : ""}><td class="pos">${i + 1}</td><td class="at-who">${esc(p.name)}</td><td>${p.games}</td><td>${p.right}</td><td class="pts">${p.points}</td><td>${p.top2}</td></tr>`).join("");
   return `
     <div class="alltime">
       <h3>The all-time table</h3>
       <div class="tscroll"><table>
-        <thead><tr><th class="pos">#</th><th class="who">Agent</th><th>Played</th><th>Right</th><th class="pts">Pts</th><th>Top 2</th></tr></thead>
+        <thead><tr><th class="pos">#</th><th class="at-who">Agent</th><th>Played</th><th>Right</th><th class="pts">Pts</th><th>Top 2</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
     </div>`;
