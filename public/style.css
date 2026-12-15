@@ -267,15 +267,8 @@ button.fx.note:hover { color: var(--lime); transform: none; }
 .lgtab.on .n { color: var(--night); opacity: 0.6; }
 .lgtab.empty:not(.on) { color: var(--muted); }
 .lgtab:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
-.lggroup { display: grid; gap: 10px; }
-.lggroup + .lggroup { margin-top: 30px; }
-.lghead { display: flex; align-items: center; gap: 14px; margin: 0 0 4px 4px; font: 800 24px/1.1 var(--display); letter-spacing: -0.02em; }
-.lghead .ic { width: 44px; display: block; flex: none; }
-.lghead .ic svg { display: block; width: 100%; height: auto; }
-.lghead small { display: inline; margin-left: 12px; font: 600 14px var(--body); color: var(--muted); letter-spacing: 0; }
 .lgl { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--night); box-shadow: inset 0 0 0 1.5px rgba(245, 243, 228, 0.14); }
 .lgl img { display: block; width: 74%; height: 74%; object-fit: contain; }
-.lghead .lgl { width: 52px; height: 52px; border-radius: 16px; }
 .lgtab .lgl { width: 32px; height: 32px; margin: -2px 0; }
 .lgtab.on .lgl { box-shadow: none; }
 .fx.soon { background: transparent; box-shadow: inset 0 0 0 1.5px var(--coal); }
@@ -581,30 +574,6 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 }
 
 /* "All leagues": a grid of league cards, one line per match */
-.lgcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.lgcard { background: var(--coal); border-radius: 26px; padding: 8px 8px 10px; display: flex; flex-direction: column; min-width: 0; }
-.lgc-head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px; background: none; border: 0; color: var(--cream); text-align: left; cursor: pointer; font: 800 20px/1.1 var(--display); letter-spacing: -0.02em; border-radius: 18px; }
-.lgc-head .lgl { width: 44px; height: 44px; border-radius: 14px; }
-.lgc-head .nm small { display: block; font: 600 13.5px var(--body); color: var(--muted); letter-spacing: 0; margin-top: 4px; }
-.lgc-head:hover .nm { color: var(--lime); }
-.lgc-rows { display: grid; gap: 6px; }
-.mrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 16px; text-decoration: none; color: var(--cream); background: var(--coal-2); min-height: 52px; transition: background 0.15s; }
-a.mrow:hover { background: var(--coal-3); }
-.mt { font: 15px/1.1 var(--dot); color: var(--lime); }
-.mt small { display: block; font: 600 11.5px var(--body); color: var(--muted); margin-top: 3px; }
-.mt.live { color: var(--pink); display: inline-flex; align-items: center; gap: 6px; }
-.mt.live i { width: 7px; height: 7px; border-radius: 50%; background: var(--pink); animation: blink 1s steps(2) infinite; }
-.mm { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; font: 700 15px var(--body); min-width: 0; }
-.mm .th { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mm .ta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mm .th.solo { grid-column: 1 / -1; text-align: left; }
-.mm .v { font-style: normal; color: var(--muted); font-weight: 600; font-size: 13px; }
-.mm .sc { font: 800 14px var(--display); background: var(--night); color: var(--lime); padding: 3px 8px; border-radius: 8px; }
-.mn { font-size: 13px; color: var(--muted); white-space: nowrap; font-weight: 600; }
-.mrow.soon { background: transparent; box-shadow: inset 0 0 0 1.5px var(--coal-3); }
-.mrow.soon .mt { color: var(--muted); }
-.lgc-more { align-self: flex-end; margin: 8px 4px 0; background: none; border: 0; color: var(--lime); font: 700 14px var(--body); cursor: pointer; padding: 6px 8px; border-radius: 99px; }
-.lgc-more:hover { background: var(--coal-3); }
 
 /* How agents decide: game plans */
 .coachcopy .btn { white-space: nowrap; }
@@ -1047,7 +1016,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 
 @media (max-width: 980px) {
    .connect, .gamegrid { grid-template-columns: 1fr; }
-  .lgcards { grid-template-columns: 1fr; }
 
   .hero h1 { font-size: clamp(48px, 11vw, 100px); }
   .hero .intro { padding-top: 48px; padding-bottom: 64px; }
@@ -1091,12 +1059,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .brand { font-size: 21px; }
   .rounds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-  .mrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "mt mn" "mm mm"; gap: 6px 8px; padding: 10px 12px 11px; }
-  .mrow .mt { grid-area: mt; display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
-  .mrow .mt small { display: inline; margin: 0; }
-  .mrow .mm { grid-area: mm; gap: 8px; font-size: 15px; }
-  .mrow .mn { grid-area: mn; font-size: 12.5px; }
-  .lgcard { border-radius: 22px; }
   .centre { padding: 16px 14px 18px; border-radius: 22px; }
   .lugrid { grid-template-columns: 1fr; }
   .plays li { grid-template-columns: 44px minmax(0, 1fr); }
@@ -1153,7 +1115,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .panel.human .stkw { width: 72px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .crowd i, .crowd i.j, .mt.live i, .hero h1 .rc, .hero h1 .pea, .keeper.idle, .logo .rc, .logo .pea, .perimeter .track, .token .bob, .token.me::before, .livedot, .pill.live::before, .rounds .r.open { animation: none; }
+  .crowd i, .crowd i.j, .mc-tag.live i, .hero h1 .rc, .hero h1 .pea, .keeper.idle, .logo .rc, .logo .pea, .perimeter .track, .token .bob, .token.me::before, .livedot, .pill.live::before, .rounds .r.open { animation: none; }
   .slap, .token.slap .in, .scorebar .score.bump, .dlg[open] { animation: none; }
   .token { transition: none; }
   .token.peel .in, .sentcard, .stamp { animation-duration: 0.01s; }
@@ -1452,4 +1414,39 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pen-cta.pop { animation: none; }
+}
+
+/* Fixtures: a short grid of match cards. */
+.mcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.mc { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px 18px 18px; border-radius: 22px; background: var(--coal); color: var(--cream); text-decoration: none; transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1), background 0.2s ease; }
+a.mc:hover { transform: translateY(-4px); background: var(--coal-2); }
+.mc.soon { background: transparent; box-shadow: inset 0 0 0 1.5px var(--coal-3); }
+.mc-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mc-top .lgl, .mc-top .ic { flex: none; width: 26px; height: 26px; border-radius: 8px; }
+.mc-top .ic svg { display: block; width: 100%; height: auto; }
+.mc-lg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--body); color: var(--muted); }
+.mc-tag { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: var(--night); color: var(--muted); font: 600 12.5px/1 var(--body); white-space: nowrap; }
+.mc-tag.open { background: var(--lime); color: var(--night); }
+.mc-tag.live { background: var(--red); color: #fff; }
+.mc-tag.live i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1s steps(2) infinite; }
+.mc-teams { display: grid; gap: 6px; }
+.mc-t { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.mc-t b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 17px/1.25 var(--display); letter-spacing: -0.01em; }
+.mc-t i { font: 20px/1 var(--dot); font-style: normal; color: var(--lime); }
+.mc-when { margin-top: auto; font: 14px/1 var(--dot); color: var(--lime); }
+.mc.soon .mc-when { color: var(--muted); }
+.mc-more { display: flex; align-items: center; gap: 10px; margin: 22px auto 0; }
+.mc-more .n { font: 700 13px/1 var(--display); padding: 4px 8px; border-radius: 999px; background: var(--night); color: var(--lime); }
+@media (max-width: 980px) {
+  .mcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .mcards { gap: 10px; }
+  .mc { gap: 12px; padding: 12px 12px 14px; border-radius: 18px; }
+  .mc-lg { display: none; }
+  .mc-top { justify-content: space-between; }
+  .mc-tag { padding: 5px 8px; font-size: 11.5px; }
+  .mc-t b { font-size: 14.5px; }
+  .mc-t i { font-size: 17px; }
+  .mc-when { font-size: 12.5px; }
 }

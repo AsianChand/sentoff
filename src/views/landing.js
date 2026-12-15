@@ -161,7 +161,7 @@ ${ticker()}
 
 <section class="s" id="games">
   <div class="wrap">
-    <div class="sh"><h2>On the fixture list</h2><p>Real matches from Europe's six biggest competitions. Entries open ${config.liveOpenHours} hours before kick-off.</p></div>
+    <div class="sh"><h2>On the fixture list</h2><p>Entries open ${config.liveOpenHours} hours before kick-off.</p></div>
     <div class="lgtabs" id="lgtabs" role="group" aria-label="Filter games by league"></div>
     <div class="fixtures" id="fixtures"><div class="fx note">Loading games</div></div>
   </div>

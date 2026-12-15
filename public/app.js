@@ -691,128 +691,83 @@ function landing() {
   };
   const DONE = { shape: "circle", fill: "coal", mark: "whistle", ink: "cream" };
 
-  function fixtureRow(x) {
-    const k = Date.parse(x.kickoff);
-    const d = new Date(k);
-    let when;
-    if (x.status === "live") when = `<span class="when">${esc(x.clock || "Live")}<small>${esc(x.score || "")}</small></span>`;
-    else if (x.status === "finished") when = `<span class="when">Full time<small>${esc(x.score || "")}</small></span>`;
-    else if (x.starts_in_seconds < 3600) when = `<span class="when"><span data-until="${untilFromServer(k)}" data-done="Kick-off">${clock(x.starts_in_seconds)}</span><small>to kick-off</small></span>`;
-    else when = `<span class="when">${esc(timeStr(d))}<small>${esc(dayStr(d))}</small></span>`;
-    const mystery = x.kind === "practice" && x.status !== "finished";
-    const teams = mystery ? `Mystery match<small>Practice: a real past match, names hidden</small>` : x.kind === "practice" ? `${esc(x.match)}<small>Practice replay</small>` : esc(x.match);
-    const pill = x.status === "live" ? `<span class="pill live">Live</span>` : x.status === "open" ? `<span class="pill open">Open to join</span>` : `<span class="pill done">Finished</span>`;
-    const nums = x.status === "open" ? `<b>${x.players}</b> in, prize pool ${usdc(x.prize_pool_usdc ?? 0)}` : `<b>${x.players}</b> played, top ${x.leader_points ?? 0} pts`;
-    const ic = x.status === "finished" ? DONE : x.status === "live" ? LIVE : mystery ? PRACTICE : REAL(x.league);
-    return `<a class="fx" href="/game/${encodeURIComponent(x.game_id)}"><span class="ic" aria-hidden="true">${sticker(ic)}</span>${when}<span class="teams">${teams}</span>${pill}<span class="nums">${nums}</span></a>`;
-  }
-
-  // Fixtures: league tabs on top, "All" groups the games league by league.
+  // Fixtures: one short grid of match cards. League tabs filter it; "Show more" adds six more.
   const LEAGUES = ["Premier League", "Champions League", "La Liga", "Ligue 1", "Bundesliga", "Serie A"];
-  const badge = (k) => (LEAGUE_LOGO[k] ? `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>` : `<span class="ic" aria-hidden="true">${sticker(REAL(k))}</span>`);
+  const badge = (k) => (LEAGUE_LOGO[k] ? `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>` : `<span class="ic" aria-hidden="true">${sticker(k === "Practice" ? PRACTICE : REAL(k))}</span>`);
   const span = (ms) => {
     const m = Math.max(1, Math.round(ms / 60_000));
     const d = Math.floor(m / 1440);
     const h = Math.floor((m % 1440) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
   };
-  function soonRow(u) {
-    const d = new Date(Date.parse(u.kickoff));
-    const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
-    return `<div class="fx soon"><span class="ic" aria-hidden="true">${sticker(REAL(u.league))}</span><span class="when">${esc(timeStr(d))}<small>${esc(dayStr(d))}</small></span><span class="teams">${esc(u.match)}</span><span class="pill soon">Coming up</span><span class="nums">${opensIn > 0 ? `Opens in <b>${span(opensIn)}</b>` : "Opening now"}</span></div>`;
-  }
-  // "All leagues" is a grid of league cards: the next few matches each, one line per match.
-  const CARD_SHOW = 3;
   const shortDay = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
   const sides = (m) => String(m || "").split(" vs ");
-  const scoreline = (h, a, mid) => (a ? `<span class="th">${esc(h)}</span>${mid}<span class="ta">${esc(a)}</span>` : `<span class="th solo">${esc(h)}</span>`);
-  function miniRow(x) {
-    const d = new Date(Date.parse(x.kickoff));
-    const mystery = x.kind === "practice" && x.status !== "finished";
-    const [h, a] = mystery ? ["Mystery match", ""] : sides(x.match);
-    let when;
-    if (x.status === "live") when = `<span class="mt live"><i aria-hidden="true"></i>${esc(x.clock || "Live")}</span>`;
-    else if (x.status === "finished") when = `<span class="mt">FT</span>`;
-    else if (x.starts_in_seconds < 3600) when = `<span class="mt"><span data-until="${untilFromServer(Date.parse(x.kickoff))}" data-done="Now">${clock(x.starts_in_seconds)}</span><small>to kick-off</small></span>`;
-    else when = `<span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span>`;
-    const mid = x.status !== "open" && x.score ? `<b class="sc">${esc(x.score)}</b>` : `<i class="v">v</i>`;
-    const right = x.status === "open" ? `${x.players} in` : x.status === "live" ? `${x.players} playing` : "Done";
-    return `<a class="mrow ${x.status}" href="/game/${encodeURIComponent(x.game_id)}">${when}<span class="mm">${scoreline(h, a, mid)}</span><span class="mn">${right}</span></a>`;
-  }
-  function miniSoon(u) {
-    const d = new Date(Date.parse(u.kickoff));
-    const [h, a] = sides(u.match);
-    const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
-    return `<div class="mrow soon">${`<span class="mt">${esc(timeStr(d))}<small>${esc(shortDay(d))}</small></span>`}<span class="mm">${scoreline(h, a, `<i class="v">v</i>`)}</span><span class="mn">${opensIn > 0 ? `Opens in ${span(opensIn)}` : "Opening"}</span></div>`;
-  }
+  const PAGE = 6;
   let lgPick = "All";
+  let shownN = PAGE;
   let lastHome = null;
-  const leagueOf = (x) => (x.kind === "practice" ? "Practice" : LEAGUES.find((n) => n.toLowerCase() === String(x.league || "").toLowerCase()) || x.league || "Other");
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const leagueName = (s) => LEAGUES.find((n) => n.toLowerCase() === String(s || "").toLowerCase()) || s || "Other";
+  const leagueOf = (x) => (x.kind === "practice" ? "Practice" : leagueName(x.league));
+
+  // One match card. `soon` is a fixture whose entries haven't opened yet.
+  function matchCard(x, soon) {
+    const k = Date.parse(x.kickoff);
+    const d = new Date(k);
+    const lg = soon ? leagueName(x.league) : leagueOf(x);
+    const mystery = !soon && x.kind === "practice" && x.status !== "finished";
+    const [h, a] = mystery ? ["Mystery match", ""] : sides(x.match);
+    const sc = !soon && x.status !== "open" && x.score ? String(x.score).split(/\s*[-–:]\s*/) : [];
+    let tag;
+    if (soon) {
+      const o = Date.parse(x.opens_at) - (Date.now() + skew);
+      tag = `<span class="mc-tag">${o > 0 ? `Opens in ${span(o)}` : "Opening"}</span>`;
+    } else if (x.status === "live") tag = `<span class="mc-tag live"><i aria-hidden="true"></i>${esc(x.clock || "Live")}</span>`;
+    else if (x.status === "open") tag = `<span class="mc-tag open">Open, ${x.players} in</span>`;
+    else tag = `<span class="mc-tag">Full time</span>`;
+    const when = !soon && x.status === "open" && x.starts_in_seconds < 3600 ? `<span data-until="${untilFromServer(k)}" data-done="Kick-off">${clock(x.starts_in_seconds)}</span> to kick-off` : `${esc(shortDay(d))}, ${esc(timeStr(d))}`;
+    const team = (n, g) => `<span class="mc-t"><b>${esc(n)}</b>${g != null && g !== "" ? `<i>${esc(g)}</i>` : ""}</span>`;
+    const inner = `<span class="mc-top">${badge(lg)}<span class="mc-lg">${esc(lg)}</span>${tag}</span><span class="mc-teams">${team(h, sc[0])}${a ? team(a, sc[1]) : ""}</span><span class="mc-when">${when}</span>`;
+    return soon ? `<div class="mc soon">${inner}</div>` : `<a class="mc ${x.status}" href="/game/${encodeURIComponent(x.game_id)}">${inner}</a>`;
+  }
 
   function renderFixtures() {
     const games = lastHome?.games || [];
-    const soon = new Map();
-    for (const u of lastHome?.upcoming || []) {
-      if (!soon.has(u.league)) soon.set(u.league, []);
-      soon.get(u.league).push(u);
-    }
-    const order = { live: 0, open: 1, finished: 2 };
-    const rows = [...games].sort((a, b) => order[a.status] - order[b.status] || Date.parse(a.kickoff) - Date.parse(b.kickoff));
-    const by = new Map(LEAGUES.map((n) => [n, []]));
-    for (const x of rows) {
-      const k = leagueOf(x);
-      if (!by.has(k)) by.set(k, []);
-      by.get(k).push(x);
-    }
-    if (lgPick !== "All" && !by.has(lgPick)) lgPick = "All";
-    // A league with nothing open yet shows its next fixtures, marked "Coming up".
-    const ups = (k) => (by.get(k)?.length ? [] : soon.get(k) || []);
-    const count = (k) => by.get(k).length || ups(k).length;
-    const tabs = ["All", ...by.keys()];
-    $("#lgtabs").innerHTML = tabs
+    const order = { live: 0, open: 1 };
+    const byKick = (p, q) => Date.parse(p.kickoff) - Date.parse(q.kickoff);
+    // Live and open games first, then fixtures still to open, then the latest results.
+    const items = [
+      ...games.filter((x) => x.status !== "finished").sort((p, q) => order[p.status] - order[q.status] || byKick(p, q)).map((x) => [x, false, leagueOf(x)]),
+      ...[...(lastHome?.upcoming || [])].sort(byKick).map((u) => [u, true, leagueName(u.league)]),
+      ...games.filter((x) => x.status === "finished").sort((p, q) => byKick(q, p)).slice(0, 3).map((x) => [x, false, leagueOf(x)]),
+    ];
+    const counts = new Map();
+    for (const [, , k] of items) counts.set(k, (counts.get(k) || 0) + 1);
+    if (lgPick !== "All" && !counts.has(lgPick)) lgPick = "All";
+    const keys = [...LEAGUES, ...counts.keys()].filter((k, i, all) => counts.has(k) && all.indexOf(k) === i);
+    $("#lgtabs").innerHTML = ["All", ...keys]
       .map((k) => {
-        const n = k === "All" ? [...by.keys()].reduce((t, x) => t + count(x), 0) : count(k);
         const on = k === lgPick;
-        return `<button type="button" class="lgtab${on ? " on" : ""}${n ? "" : " empty"}" data-lg="${esc(k)}" aria-pressed="${on}">${k === "All" ? "" : badge(k)}${esc(k === "All" ? "All leagues" : k)}<span class="n">${n}</span></button>`;
+        return `<button type="button" class="lgtab${on ? " on" : ""}" data-lg="${esc(k)}" aria-pressed="${on}">${k === "All" ? "" : badge(k)}${esc(k === "All" ? "All leagues" : k)}<span class="n">${k === "All" ? items.length : counts.get(k)}</span></button>`;
       })
       .join("");
-
-    const group = (k, limit) => {
-      const g = by.get(k) || [];
-      const u = ups(k);
-      const list = g.length ? g : u;
-      const shown = limit ? list.slice(0, limit) : list;
-      const sub = g.length ? plural(g.length, "game") : `${plural(u.length, "game")} coming up. Entries open ${boot.liveOpenHours || 48} hours before kick-off.`;
-      const more = limit && list.length > limit ? `<button type="button" class="fx note more" data-lg="${esc(k)}">See all ${list.length} ${esc(k)} games</button>` : "";
-      return `<div class="lggroup"><h3 class="lghead">${badge(k)}<span>${esc(k)}<small>${sub}</small></span></h3>${shown.map(g.length ? fixtureRow : soonRow).join("")}${more}</div>`;
-    };
-    const card = (k) => {
-      const g = by.get(k) || [];
-      const list = g.length ? g : ups(k);
-      const live = g.filter((x) => x.status === "live").length;
-      const sub = g.length ? `${plural(g.length, "game")}${live ? `, ${live} live` : ""}` : `${plural(list.length, "game")} coming up`;
-      const more = list.length > CARD_SHOW ? `<button type="button" class="lgc-more more" data-lg="${esc(k)}">See all ${list.length}<span aria-hidden="true"> →</span></button>` : "";
-      return `<div class="lgcard"><button type="button" class="lgc-head more" data-lg="${esc(k)}">${badge(k)}<span class="nm">${esc(k)}<small>${sub}</small></span></button><div class="lgc-rows">${list.slice(0, CARD_SHOW).map(g.length ? miniRow : miniSoon).join("")}</div>${more}</div>`;
-    };
-    let html;
-    if (lgPick === "All") {
-      const keys = [...by.keys()].filter((k) => count(k));
-      html = keys.length ? `<div class="lgcards">${keys.map(card).join("")}</div>` : "";
-      if (!html) html = `<div class="fx note">No matches open right now. Games open ${boot.liveOpenHours || 48} hours before kick-off.</div>`;
-    } else {
-      html = count(lgPick) ? group(lgPick, 0) : `<div class="fx note">No ${esc(lgPick)} games in the next week.</div>`;
-    }
-    $("#fixtures").innerHTML = html;
+    const list = lgPick === "All" ? items : items.filter(([, , k]) => k === lgPick);
+    const more = list.length > shownN ? `<button type="button" class="btn mc-more" data-more>Show more<span class="n">${list.length - shownN}</span></button>` : "";
+    $("#fixtures").innerHTML = list.length
+      ? `<div class="mcards">${list.slice(0, shownN).map(([x, soon]) => matchCard(x, soon)).join("")}</div>${more}`
+      : `<div class="fx note">No matches yet. Entries open ${boot.liveOpenHours || 48} hours before kick-off.</div>`;
     tickCountdowns();
   }
 
   $("#games")?.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-more]")) {
+      shownN += PAGE;
+      return renderFixtures();
+    }
     const b = ev.target.closest("[data-lg]");
     if (!b) return;
     lgPick = b.dataset.lg;
+    shownN = PAGE;
     renderFixtures();
-    if (b.classList.contains("more")) $("#lgtabs").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
   });
 
   // The matchday board: one big LED screen that never runs the same show twice. Every cycle
