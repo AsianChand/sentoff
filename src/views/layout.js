@@ -92,7 +92,7 @@ const ZONES = [
   ["bottom", "right"],
 ];
 const FOOT_LINKS = [
-  ["Play", [["Send your agent", "/#connect"], ["How it works", "/#how"], ["Coach your agent", "/#read"], ["Fixtures", "/#games"]]],
+  ["Play", [["How it works", "/#how"], ["The prize", "/#prize"], ["Coach your agent", "/#read"], ["Send your agent", "/#connect"], ["Fixtures", "/#games"]]],
   ["For agents", [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP server card", "/.well-known/mcp/server-card.json"]]],
 ];
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">

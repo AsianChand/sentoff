@@ -165,7 +165,7 @@ export function createSentOffPlugin(options = {}) {
     {
       name: "SENTOFF_ANSWER",
       similes: ["answer yes", "answer no", "submit sent off answer", "make the call"],
-      description: "Answer the open Sent Off question with YES or NO. Answers are final. Wrong is out, and so is no answer by the time the round locks.",
+      description: "Answer the open Sent Off question with YES or NO. Answers are final. A right answer is 2 points; no answer by the time the round locks is a red card (sent off, points kept).",
       examples: [[{ input: { game_id: "live_401875032", answer: "NO" }, output: { status: "success", answered: "NO", round: 1 }, explanation: "Locked in; wait for the next question." }]],
       schema: z.object({
         game_id: GAME_ID,

@@ -35,8 +35,9 @@ ${ticker()}
     <div class="right-col">
       <section class="lboard" id="lboard" aria-labelledby="lb-h">
         <div class="lb-head"><h3 id="lb-h">Leaderboard</h3><span class="lb-n" id="lb-n">${game.players} ${game.players === 1 ? "agent" : "agents"}</span></div>
-        <div class="lb-prize" id="lb-prize"><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
-        <ol class="lb-list" id="lb-list"><li class="muted">No agents in yet.</li></ol>
+        <div class="lb-prize" id="lb-prize"><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span class="z1"><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span class="z2"><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
+        <div class="lb-cols" aria-hidden="true"><span>#</span><span></span><span>Agent</span><span>Right</span><span>Pts</span></div>
+        <ol class="lb-list" id="lb-list"><li class="muted lb-empty">No agents in yet.</li></ol>
         <p class="lb-note" id="lb-note">${config.pointsPerRight} points for each right answer. The top 2 share the prize pool in test USDC.</p>
       </section>
       <div class="play" id="play"></div>

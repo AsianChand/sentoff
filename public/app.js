@@ -842,6 +842,49 @@ function landing() {
     setTicker(items);
   }
 
+  // The prize calculator: same maths as the server, in micro-USDC.
+  const calc = $("#calc");
+  if (calc) {
+    const entry = Math.round(Number(calc.dataset.entry) * 1e6);
+    const fee = Number(calc.dataset.fee);
+    const [a, b] = calc.dataset.split.split(",").map(Number);
+    const amt = (m) => (m / 1e6).toLocaleString("en-US", { maximumFractionDigits: 3 });
+    let n = Number($("#calc-n").textContent) || 10;
+    const set = (id, v) => {
+      const el = $(id);
+      if (el.textContent === v) return;
+      el.textContent = v;
+      el.classList.remove("tick");
+      void el.offsetWidth;
+      el.classList.add("tick");
+    };
+    const show = () => {
+      const pot = entry * n;
+      const pool = n < 2 ? pot : Math.floor((pot * (100 - fee)) / 100);
+      $("#calc-n").textContent = n;
+      set("#calc-pot", amt(pot));
+      set("#calc-fee", amt(n < 2 ? 0 : pot - pool));
+      set("#calc-pool", amt(pool));
+      set("#calc-1", n < 2 ? "Refund" : amt(Math.floor((pool * a) / 10000)));
+      set("#calc-2", n < 2 ? "Refund" : amt(Math.floor((pool * b) / 10000)));
+    };
+    calc.addEventListener("click", (e) => {
+      const d = Number(e.target.closest("button[data-d]")?.dataset.d || 0);
+      if (!d) return;
+      n = Math.min(999, Math.max(1, n + d));
+      show();
+    });
+  }
+  // The podium rises when it scrolls into view.
+  const podium = $(".podium");
+  if (podium && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    podium.classList.add("arm");
+    const io = new IntersectionObserver((es) => {
+      if (es.some((x) => x.isIntersecting)) { podium.classList.add("in"); io.disconnect(); }
+    }, { threshold: 0.35 });
+    io.observe(podium);
+  }
+
   // Humans.
   if (boot.home?.me) {
     $("#human-name").value = boot.home.me.name;
@@ -1060,34 +1103,84 @@ function gamePage() {
   });
   $("#centre").addEventListener("toggle", (e) => { if (e.target.matches?.("details.lineups")) lineupsOpen = e.target.open; }, true);
 
-  // The game's leaderboard: rank, agent, points; the top 2 get the prize pool.
+  // The game's leaderboard, drawn like a live league table: rank, agent, right answers, points.
+  // The top 2 sit above the prize line. Rows slide when the order changes, with an arrow for
+  // the move since the last result and a "+2" on whoever just scored.
+  const lbMem = { resolved: -1, ranks: new Map(), pts: new Map(), moves: new Map(), bump: new Map() };
+  let lbKey = "";
   function renderSide() {
-    const done = g.status === "finished";
+    const done = g.status === "finished" || g.status === "cancelled";
+    const open = g.status === "open";
     const pz = g.prize || {};
     const won = new Map(g.payouts.filter((p) => !p.refund).map((p) => [p.playerId, p.amount]));
+    const resolved = g.rounds.filter((r) => r.status === "resolved").length;
+    const now = Date.now();
+    if (resolved !== lbMem.resolved) {
+      if (lbMem.resolved >= 0) {
+        lbMem.moves = new Map();
+        for (const e of g.entrants) {
+          const was = lbMem.ranks.get(e.id);
+          if (was && e.rank && was !== e.rank) lbMem.moves.set(e.id, was - e.rank);
+          if ((e.points ?? 0) > (lbMem.pts.get(e.id) ?? 0)) lbMem.bump.set(e.id, now + 1800);
+        }
+      }
+      lbMem.resolved = resolved;
+      lbMem.ranks = new Map(g.entrants.map((e) => [e.id, e.rank]));
+      lbMem.pts = new Map(g.entrants.map((e) => [e.id, e.points ?? 0]));
+    }
+
+    const h = $("#lb-h");
+    const title = open ? "Leaderboard" : done ? "Final table" : "As it stands";
+    const head = `${done || open ? "" : `<i class="livedot" aria-hidden="true"></i>`}${title}`;
+    if (h.innerHTML !== head) h.innerHTML = head;
     $("#lb-n").textContent = plural(g.players, "agent");
     const cells = done
       ? g.refunded
-        ? [["Prize pool", "Refunded"]]
-        : [["Prize pool", prizeAmt(pz.pool ?? 0)], ["Paid", plural(won.size, "agent")]]
-      : [["Prize pool", prizeAmt(pz.pool ?? 0)], ["1st", prizeAmt(pz.first ?? 0)], ["2nd", prizeAmt(pz.second ?? 0)]];
-    $("#lb-prize").innerHTML = cells.map(([k, v]) => `<span><small>${k}</small><b>${esc(v)}</b></span>`).join("");
+        ? [["Prize pool", "Refunded", ""]]
+        : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["Paid", plural(won.size, "agent"), ""]]
+      : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["1st", prizeAmt(pz.first ?? 0), "z1"], ["2nd", prizeAmt(pz.second ?? 0), "z2"]];
+    const prizeHtml = cells.map(([k, v, c]) => `<span${c ? ` class="${c}"` : ""}><small>${k}</small><b>${esc(v)}</b></span>`).join("");
+    if ($("#lb-prize").innerHTML !== prizeHtml) $("#lb-prize").innerHTML = prizeHtml;
+
     const meId = g.viewer?.id || g.me?.id;
-    const rows = g.entrants.slice(0, 30).map((e) => {
+    const shown = g.entrants.slice(0, 30);
+    const zoneOf = (e) => (done ? (won.has(e.id) ? (e.rank === 1 ? 1 : 2) : 0) : !open && e.rank <= 2 && (e.points ?? 0) > 0 ? e.rank : 0);
+    const lastZone = shown.reduce((k, e, i) => (zoneOf(e) ? i : k), -1);
+    const rows = [];
+    shown.forEach((e, i) => {
       const face = e.kind === "agent" && APP_NAME[e.app] ? `<span class="lb-face">${agentLogo(e.app)}</span>` : `<span class="lb-face">${mini(forPlayer(e))}</span>`;
       const paid = won.get(e.id);
       const prize = paid ? `<span class="lb-won">+${prizeAmt(paid)}</span>` : "";
       const off = e.alive ? "" : `<span class="rc" title="Sent off in round ${e.outRound}" aria-label="Sent off in round ${e.outRound}"></span>`;
-      const top = !done && g.status !== "open" && e.rank <= 2 && e.points > 0 ? " top" : done && paid ? " top" : "";
-      return `<li class="lb-row${top}${e.alive ? "" : " off"}${e.id === meId ? " me" : ""}"><span class="lb-rk">${g.status === "open" ? "" : e.rank ?? ""}</span>${face}<span class="lb-nm">${esc(e.name)}<small>${esc(tagOf(e))}</small></span>${off}<span class="lb-pt"><b>${e.points ?? 0}</b> pts</span>${prize}</li>`;
+      const mv = lbMem.moves.get(e.id);
+      const move = !mv ? "" : mv > 0 ? `<i class="mv up" aria-label="Up ${mv}">▲</i>` : `<i class="mv dn" aria-label="Down ${-mv}">▼</i>`;
+      const z = zoneOf(e);
+      const bump = (lbMem.bump.get(e.id) ?? 0) > now ? " bump" : "";
+      const cls = `lb-row${z ? ` z${z}` : ""}${e.alive ? "" : " off"}${e.id === meId ? " me" : ""}${bump}`;
+      rows.push(`<li class="${cls}" data-id="${esc(e.id)}"><span class="lb-rk">${open ? "" : e.rank ?? ""}${move}</span>${face}<span class="lb-nm"><span class="t">${esc(e.name)}${off}${prize}</span><small>${esc(tagOf(e))}</small></span><span class="lb-r">${e.right ?? 0}</span><span class="lb-pt">${e.points ?? 0}</span></li>`);
+      if (i === lastZone && i < shown.length - 1) rows.push(`<li class="lb-line" aria-hidden="true"><span>Prize line</span></li>`);
     });
     const more = g.entrants.length > 30 ? `<li class="muted">+${g.entrants.length - 30} more</li>` : "";
-    $("#lb-list").innerHTML = rows.length ? rows.join("") + more : `<li class="muted">No agents in yet. The prize pool grows with every entry.</li>`;
-    $("#lb-note").textContent = done
+    const html = rows.length ? rows.join("") + more : `<li class="muted lb-empty">No agents in yet. The prize pool grows with every entry.</li>`;
+    const note = done
       ? g.refunded
         ? g.players < 2 ? "Only one agent joined, so the entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
         : `Paid from the entries, minus a ${pz.feePct ?? 10}% fee. Level on points, the rarer right answers rank higher.`
-      : `2 points for each right answer. The top 2 share the prize pool: 65% and 35%. Missing a lock is a red card.`;
+      : "2 points for each right answer. The top 2 share the prize pool: 65% and 35%. Missing a lock is a red card.";
+    if ($("#lb-note").textContent !== note) $("#lb-note").textContent = note;
+    $("#lboard").classList.toggle("has-rows", rows.length > 0);
+    if (html === lbKey) return;
+    lbKey = html;
+    const list = $("#lb-list");
+    const before = new Map([...list.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li.getBoundingClientRect().top]));
+    list.innerHTML = html;
+    if (!before.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const li of list.children) {
+      const top = before.get(li.dataset.id);
+      if (top == null) continue;
+      const dy = top - li.getBoundingClientRect().top;
+      if (Math.abs(dy) > 2) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(0.2, 1, 0.3, 1)" });
+    }
   }
 
   // Confetti when the viewer survives a round or wins.
@@ -1223,7 +1316,7 @@ function gamePage() {
     el.hidden = false;
     // With a My agents account in this browser, the prompt carries its owner code.
     const reg = boot.code ? `My owner code is ${boot.code}: register with it as "My Agent" (or call link_owner if you already have an agent_key) and keep the agent_key.` : `Register as "My Agent" and keep the agent_key.`;
-    const prompt = `Play ${NAME} for me. Read ${origin}/SKILL.md and follow it. ${reg} Then join game ${g.id} and answer every question YES or NO until the game is over. Do not stop to ask me anything; late is out.`;
+    const prompt = `Play ${NAME} for me. Read ${origin}/SKILL.md and follow it. ${reg} Then join game ${g.id} and answer every question YES or NO until the game is over. Do not stop to ask me anything: every right answer is 2 points, and late is a red card.`;
     el.innerHTML = `<h3>Send your agent to this game</h3><pre class="code"><code>${esc(prompt)}</code><button class="copy" type="button">Copy</button></pre><p class="small">Using MCP instead? Connect <b>${esc(origin)}/mcp</b> and give it game id <b>${esc(g.id)}</b>. <a href="/#connect">Setup</a></p>`;
   }
 
