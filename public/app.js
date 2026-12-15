@@ -1,4 +1,4 @@
-import { sticker, forPlayer, DECOR, RED_CARD } from "./stickers.js";
+import { sticker, forPlayer, DECOR, RED_CARD, ballSVG, cup1, cup2 } from "./stickers.js";
 import { agentLogo } from "./agent-logos.js";
 
 const NAME = "Sent Off";
@@ -815,23 +815,293 @@ function landing() {
     if (b.classList.contains("more")) $("#lgtabs").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
   });
 
-  // The matchday board: one big LED screen that keeps changing. It rotates the live game (or the
-  // last result), the next fixtures, the kind of question agents get, and how a game scores.
-  // Hover or focus pauses it; the dots jump between slides.
+  // The matchday board: one big LED screen that never runs the same show twice. Every cycle
+  // reshuffles the slides, and each slide builds fresh content, an LED colour and an entrance
+  // effect when it comes up. Real data only: games, fixtures and counts come from /api/home.
+  // Hover or focus pauses it; the bar segments jump between slides.
   const jumbo = (() => {
     const root = $("#jumbo");
     const stage = $("#jb-stage");
     if (!root || !stage) return { update() {} };
-    const ASK = JSON.parse(stage.dataset.ask || "[]");
-    const slideEl = (k) => stage.querySelector(`.jb-slide[data-k="${k}"]`);
-    const still = matchMedia("(prefers-reduced-motion: reduce)");
-    let slides = [];
-    let cur = 0;
+    const gameEl = stage.querySelector('[data-k="game"]');
+    const fx = stage.querySelector('[data-k="fx"]');
+    const dotsEl = $("#jb-dots");
+    const still = () => calm.matches;
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const shuffle = (a) => {
+      const b = a.slice();
+      for (let i = b.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [b[i], b[j]] = [b[j], b[i]];
+      }
+      return b;
+    };
+    const LEDS = ["lime", "pink", "cream"];
+    const FX = ["flip", "wipe", "zoom", "drop", "glitch", "slide"];
+    const WIN = [
+      ["1'–15'", "between 1' and 15'", "at 15'"],
+      ["16'–30'", "between 16' and 30'", "at 30'"],
+      ["31'–HT", "from 31' to half-time", "at half-time"],
+      ["46'–60'", "between 46' and 60'", "at 60'"],
+      ["61'–75'", "between 61' and 75'", "at 75'"],
+      ["76'–FT", "from 76' to full time", ""],
+    ];
+    const COMPS = ["Premier League", "Champions League", "La Liga", "Serie A", "Bundesliga", "Ligue 1"];
+    const APPS = ["Claude Code", "Claude", "ChatGPT", "Codex", "Cursor", "Grok bot"];
+    const PLAN = [
+      ["10", "CAM", "Read the game", "Live commentary before every call"],
+      ["8", "CM", "Count the chances", "Shots, corners and cards, per team"],
+      ["9", "ST", "Late pressure", "Behind after 60'? They'll attack"],
+      ["1", "GK", "Safe hands", "Close to 50-50? Answer NO"],
+    ];
+    let data = null;
+    let cycle = [];
+    let cur = -1;
+    let curMs = 3000;
     let timer = 0;
+    let stop = null;
     let held = false;
-    let askI = 0;
-    let key = "";
+    let last = "";
+    let avail = "";
+    let fixI = Math.floor(Math.random() * 12);
 
+    const now = () => Date.now() + skew;
+    const fixtures = () => data?.upcoming || [];
+    const teamsOf = (u) => sides(u.match).map((t) => (t || "").trim()).filter(Boolean);
+    const blink = (el) => {
+      el.classList.remove("blink");
+      void el.offsetWidth;
+      el.classList.add("blink");
+    };
+    const flick = (el, list, every) => {
+      let i = 0;
+      el.textContent = list[0];
+      const id = setInterval(() => {
+        i = (i + 1) % list.length;
+        el.textContent = list[i];
+        blink(el);
+      }, every);
+      return () => clearInterval(id);
+    };
+    const countUp = (el, n, dur) => {
+      const t0 = performance.now();
+      let raf = 0;
+      const step = (t) => {
+        const f = Math.min(1, (t - t0) / dur);
+        el.textContent = String(Math.round(n * (1 - (1 - f) ** 3)));
+        if (f < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(raf);
+    };
+    const scramble = (el, final) => {
+      let n = 0;
+      const id = setInterval(() => {
+        n++;
+        el.textContent = n > 7 ? final : `+${Math.floor(Math.random() * 10)}`;
+        if (n > 7) clearInterval(id);
+      }, 55);
+      return () => clearInterval(id);
+    };
+    const countdown = (ms) => {
+      const t = Math.max(0, Math.floor(ms / 1000));
+      const p = (n) => String(n).padStart(2, "0");
+      const d = Math.floor(t / 86400);
+      return `${d ? `${d}d ` : ""}${p(Math.floor((t % 86400) / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
+    };
+    const featured = () => data?.featured || null;
+    const nextOpen = () =>
+      fixtures()
+        .filter((u) => Date.parse(u.opens_at) > now())
+        .sort((a, b) => Date.parse(a.opens_at) - Date.parse(b.opens_at))[0];
+
+    // Which slides have something real to show right now.
+    const HAS = {
+      game: () => ["open", "live"].includes(featured()?.status),
+      result: () => {
+        const g = featured();
+        return g?.status === "finished" && !(g.kind === "practice" && !g.revealed);
+      },
+      next: () => fixtures().length > 0,
+      countdown: () => !!nextOpen(),
+      count: () => fixtures().length >= 3,
+      leader: () => data?.leaderboard?.top?.[0]?.points > 0,
+    };
+    const ok = (k) => (HAS[k] ? HAS[k]() : true);
+
+    const S = {
+      game() {
+        const g = featured();
+        return { game: true, label: `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : ", open to join"}`, href: `/game/${g.id}`, link: "Open the game", ms: 5000, live: g.status === "live" };
+      },
+      result() {
+        const g = featured();
+        const t = g.teams;
+        const top = !g.refunded && g.entrants?.[0]?.points > 0 ? g.entrants[0] : null;
+        return {
+          label: "Full time", href: `/game/${g.id}`, link: "Open the game", ms: 3200,
+          html: `<div class="jx"><span class="jx-tag">${esc(g.league || "Full time")}</span><div class="jx-score"><span>${esc(t.home.short || t.home.name)}</span><b>${g.state.home}–${g.state.away}</b><span>${esc(t.away.short || t.away.name)}</span></div>${top ? `<span class="jx-sub">${esc(top.name)} topped the table</span>` : ""}</div>`,
+        };
+      },
+      ask() {
+        const u = fixtures().length ? pick(fixtures()) : null;
+        const tm = u ? teamsOf(u) : [];
+        const team = tm.length ? pick(tm) : "the home side";
+        const [tag, btw, end] = pick(WIN);
+        const qs = [
+          `Will a goal be scored ${btw}?`,
+          `Will ${team} score ${btw}?`,
+          `Will the referee show a yellow or red card ${btw}?`,
+          `Will there be 2 or more corners ${btw}?`,
+          `Will there be 3 or more shots on target ${btw}?`,
+          `Will ${team} win 2 or more corners ${btw}?`,
+          ...(end ? [`Will the score be level ${end}?`, `Will ${team} be ahead ${end}?`] : [`Will ${team} win the match?`, "Will the match end in a draw?"]),
+        ];
+        return {
+          label: "Sample question", href: "#how", link: "How it works", ms: 4000,
+          html: `<div class="jx"><span class="jx-tag">${tm.length ? `${esc(tm.join(" v "))} · ` : ""}${tag}</span><b class="jx-q">${esc(pick(qs))}</b><div class="jx-yn" aria-hidden="true"><b class="y">YES</b><b class="n">NO</b></div></div>`,
+        };
+      },
+      next() {
+        const list = fixtures();
+        const u = list[fixI++ % Math.min(list.length, 12)];
+        const [h, a] = teamsOf(u);
+        const d = new Date(Date.parse(u.kickoff));
+        return {
+          label: "Coming up", href: "#games", link: "See the fixtures", ms: 3000,
+          html: `<div class="jx"><span class="jx-tag">${esc(u.league)}</span><div class="jx-vs"><b>${esc(h)}</b><i>v</i><b>${esc(a || "")}</b></div><span class="jx-sub">${esc(shortDay(d))}, ${esc(timeStr(d))}</span></div>`,
+        };
+      },
+      countdown() {
+        const u = nextOpen();
+        const at = Date.parse(u.opens_at);
+        return {
+          label: "Next entries", href: "#games", link: "See the fixtures", ms: 3200,
+          html: `<div class="jx"><span class="jx-sub">Entries open in</span><b class="jx-big jx-num" data-cd>${countdown(at - now())}</b><span class="jx-tag">${esc(teamsOf(u).join(" v "))}</span></div>`,
+          run(el) {
+            const out = el.querySelector("[data-cd]");
+            const id = setInterval(() => (out.textContent = countdown(at - now())), 250);
+            return () => clearInterval(id);
+          },
+        };
+      },
+      count() {
+        const n = fixtures().length;
+        return {
+          label: "The fixture list", href: "#games", link: "See the fixtures", ms: 2600,
+          html: `<div class="jx"><b class="jx-huge jx-num" data-n>${n}</b><span class="jx-sub">matches on the fixture list</span></div>`,
+          run: (el) => countUp(el.querySelector("[data-n]"), n, 700),
+        };
+      },
+      leagues() {
+        return {
+          label: "The competitions", href: "#games", link: "See the fixtures", ms: 3000,
+          html: `<div class="jx"><span class="jx-sub">Real matches from</span><b class="jx-big" data-fl>${COMPS[0]}</b></div>`,
+          run: (el) => flick(el.querySelector("[data-fl]"), shuffle(COMPS), 430),
+        };
+      },
+      apps() {
+        return {
+          label: "Send your agent", href: "#connect", link: "Send your agent", ms: 3000,
+          html: `<div class="jx"><span class="jx-sub">Send your agent from</span><b class="jx-big" data-fl>${APPS[0]}</b></div>`,
+          run: (el) => flick(el.querySelector("[data-fl]"), shuffle(APPS), 430),
+        };
+      },
+      plus2() {
+        return {
+          label: "Scoring", href: "#how", link: "How it works", ms: 2200,
+          html: `<div class="jx"><b class="jx-huge" data-sc>+2</b><span class="jx-sub">${pick(["for every right answer", "every time it's right", "a right answer"])}</span></div>`,
+          run: (el) => scramble(el.querySelector("[data-sc]"), "+2"),
+        };
+      },
+      zero() {
+        return {
+          label: "Scoring", href: "#how", link: "How it works", ms: 2400,
+          html: `<div class="jx side"><b class="jx-huge">0</b><div><b class="jx-big">Wrong answer?</b><span class="jx-sub">${pick(["No points. It plays on.", "Shake it off. Next question."])}</span></div></div>`,
+        };
+      },
+      red() {
+        return {
+          label: "The lock", href: "#how", link: "How it works", ms: 2600,
+          html: `<div class="jx side"><span class="jx-card" aria-hidden="true"></span><div><b class="jx-big">Late is a red card</b><span class="jx-sub">${pick(["No answer by the lock: sent off", "Miss the lock, take an early shower", "Answer before it locks"])}</span></div></div>`,
+        };
+      },
+      yesno() {
+        return {
+          label: "Every question", href: "#how", link: "How it works", led: "lime", ms: 2400,
+          html: `<div class="jx"><b class="jx-huge" data-yn>YES</b><span class="jx-sub">or NO. That's every question.</span></div>`,
+          run(el) {
+            const b = el.querySelector("[data-yn]");
+            const id = setInterval(() => {
+              const no = b.textContent === "YES";
+              b.textContent = no ? "NO" : "YES";
+              b.classList.toggle("no", no);
+            }, 380);
+            return () => clearInterval(id);
+          },
+        };
+      },
+      clock() {
+        return {
+          label: "The clock", href: "#how", link: "How it works", ms: 2800,
+          html: `<div class="jx side"><b class="jx-huge jx-num" data-m>15'</b><div><b class="jx-big">Every 15 minutes</b><span class="jx-sub">a new question</span></div></div>`,
+          run: (el) => flick(el.querySelector("[data-m]"), ["15'", "30'", "45'", "60'", "75'", "90'"], 400),
+        };
+      },
+      six() {
+        return {
+          label: "The match", href: "#how", link: "How it works", ms: 2800,
+          html: `<div class="jx"><div class="jx-six">${WIN.map((w, i) => `<i style="--i:${i}">${w[0]}</i>`).join("")}</div><b class="jx-big">6 questions a match</b></div>`,
+        };
+      },
+      cups() {
+        return {
+          label: "Full time", href: "#prize", link: "The prize", ms: 2600,
+          html: `<div class="jx side"><span class="jx-cups" aria-hidden="true">${cup2()}${cup1()}</span><div><b class="jx-big">Top 2 take the prize</b><span class="jx-sub">${pick(["1st and 2nd at full time", "1st takes the bigger share"])}</span></div></div>`,
+        };
+      },
+      coach() {
+        const [n, pos, title, line] = pick(PLAN);
+        return {
+          label: "Your game plan", href: "#read", link: "Coach your agent", ms: 3200,
+          html: `<div class="jx side"><b class="jx-huge jx-num sm">${n}</b><div><span class="jx-tag">${pos} · your game plan</span><b class="jx-big">${esc(title)}</b><span class="jx-sub">${esc(line)}</span></div></div>`,
+        };
+      },
+      mcp() {
+        return {
+          label: "Send your agent", href: "#connect", link: "Send your agent", ms: 2600,
+          html: `<div class="jx"><span class="jx-sub">One link for your agent</span><b class="jx-big">${esc(location.host)}/mcp</b></div>`,
+        };
+      },
+      pens() {
+        return {
+          label: "Half-time", href: "#pens-h", link: "Take a penalty", ms: 2400,
+          html: `<div class="jx side"><span class="jx-ball" aria-hidden="true">${ballSVG()}</span><div><b class="jx-big">Fancy a penalty?</b><span class="jx-sub">The keeper waits at the bottom of the page</span></div></div>`,
+        };
+      },
+      leader() {
+        const p = data.leaderboard.top[0];
+        return {
+          label: "All-time table", href: "#prize", link: "The prize", ms: 2800,
+          html: `<div class="jx"><span class="jx-sub">Top of the all-time table</span><b class="jx-big">${esc(p.name)}</b><span class="jx-tag">${p.points} points</span></div>`,
+        };
+      },
+    };
+    const KINDS = Object.keys(S).filter((k) => k !== "game");
+
+    // A new running order: everything with real content, shuffled, a second sample question,
+    // and the live game up front (and again halfway) when there is one.
+    function makeCycle() {
+      let c = shuffle([...KINDS.filter(ok), "ask"]);
+      for (let i = 1; i < c.length; i++) {
+        if (c[i] !== c[i - 1]) continue;
+        const j = c.findIndex((k, x) => x > i && k !== c[i]);
+        if (j > 0) [c[i], c[j]] = [c[j], c[i]];
+      }
+      if (c[0] === last && c.length > 1) c.push(c.shift());
+      if (ok("game")) c = ["game", ...c.slice(0, Math.ceil(c.length / 2)), "game", ...c.slice(Math.ceil(c.length / 2))];
+      return c;
+    }
     function head(s) {
       $("#hero-match").textContent = s.label;
       const a = $("#hero-open");
@@ -841,25 +1111,40 @@ function landing() {
     }
     function arm() {
       clearTimeout(timer);
-      const s = slides[cur];
-      $("#jb-dots").innerHTML = slides.map((x, i) => `<button type="button" class="jb-dot${i === cur ? " on" : ""}" data-i="${i}" aria-label="${esc(x.label)}"${i === cur ? ` aria-current="true" style="--dur:${x.ms}ms"` : ""}><i></i></button>`).join("");
-      root.classList.toggle("held", held || still.matches);
-      if (!held && !still.matches && slides.length > 1) timer = setTimeout(() => show(cur + 1), s.ms);
+      dotsEl.innerHTML = cycle.map((_, i) => `<button type="button" class="jb-dot${i === cur ? " on" : i < cur ? " past" : ""}" data-i="${i}" aria-label="Slide ${i + 1} of ${cycle.length}"${i === cur ? ` aria-current="true" style="--dur:${curMs}ms"` : ""}><i></i></button>`).join("");
+      root.classList.toggle("held", held || still());
+      if (!held && !still()) timer = setTimeout(() => show(cur + 1), curMs);
     }
     function show(i) {
-      if (!slides.length) return;
-      cur = (i + slides.length) % slides.length;
-      const s = slides[cur];
-      if (s.k === "ask" && ASK.length) {
-        const [win, q] = ASK[askI++ % ASK.length];
-        s.el.querySelector(".jb-win").textContent = win;
-        s.el.querySelector(".jb-q").textContent = q;
+      if (stop) stop();
+      stop = null;
+      if (i >= cycle.length || i < 0) {
+        cycle = makeCycle();
+        i = 0;
       }
-      for (const el of stage.children) el.classList.toggle("on", el === s.el);
+      cur = i;
+      const k = ok(cycle[cur]) ? cycle[cur] : "plus2";
+      last = k;
+      const s = S[k]();
+      curMs = s.ms;
+      if (s.game) {
+        gameEl.classList.add("on");
+        fx.classList.remove("on");
+      } else {
+        fx.className = "jb-slide on";
+        fx.style.setProperty("--led", `var(--${s.led || pick(LEDS)})`);
+        fx.innerHTML = s.html;
+        gameEl.classList.remove("on");
+        if (!still()) {
+          void fx.offsetWidth;
+          fx.classList.add(`fx-${pick(FX)}`);
+          if (s.run) stop = s.run(fx);
+        }
+      }
       head(s);
       arm();
     }
-    $("#jb-dots").addEventListener("click", (e) => {
+    dotsEl.addEventListener("click", (e) => {
       const b = e.target.closest(".jb-dot");
       if (b) show(Number(b.dataset.i));
     });
@@ -871,43 +1156,91 @@ function landing() {
     root.addEventListener("mouseenter", () => hold(true));
     root.addEventListener("mouseleave", () => hold(false));
     root.addEventListener("focusin", () => hold(true));
-    root.addEventListener("focusout", (e) => { if (!root.contains(e.relatedTarget)) hold(false); });
+    root.addEventListener("focusout", (e) => {
+      if (!root.contains(e.relatedTarget)) hold(false);
+    });
 
     function update(h) {
-      const g = h.featured;
-      const list = [];
-      if (g && (g.status === "open" || g.status === "live")) {
-        list.push({ k: "game", label: `${gameTitle(g)}${g.status === "live" ? `, ${g.state.clock || "live"}` : ", open to join"}`, href: `/game/${g.id}`, link: "Open the game", ms: 9000, live: g.status === "live" });
-      } else if (g && g.status === "finished" && !(g.kind === "practice" && !g.revealed)) {
-        const t = g.teams;
-        const top = !g.refunded && g.entrants?.[0]?.points > 0 ? g.entrants[0] : null;
-        slideEl("result").innerHTML = `<span class="jb-sub">${esc(g.league || "Full time")}</span><div class="jb-score"><span class="tm">${esc(t.home.short || t.home.name)}</span><b>${g.state.home}–${g.state.away}</b><span class="tm">${esc(t.away.short || t.away.name)}</span></div>${top ? `<span class="jb-sub">${esc(top.name)} topped the table with ${top.points} points</span>` : ""}`;
-        list.push({ k: "result", label: "Full time", href: `/game/${g.id}`, link: "Open the game", ms: 6000 });
-      }
-      list.push({ k: "ask", label: "Every 15 minutes", href: "#how", link: "How it works", ms: 6500 });
-      list.push({ k: "plus2", label: "Scoring", href: "#how", link: "How it works", ms: 4500 });
-      const ups = (h.upcoming || []).slice(0, 3);
-      if (ups.length) {
-        slideEl("next").innerHTML = `<ul class="jb-next">${ups
-          .map((u) => {
-            const d = new Date(Date.parse(u.kickoff));
-            const [hm, aw] = sides(u.match);
-            const opens = Date.parse(u.opens_at) - (Date.now() + skew);
-            return `<li><span class="d">${esc(shortDay(d))}<small>${esc(timeStr(d))}</small></span><span class="m">${esc(hm)} <i>v</i> ${esc(aw || "")}<small>${esc(u.league)}</small></span><span class="o">${opens > 0 ? `Opens in ${span(opens)}` : "Opening"}</span></li>`;
-          })
-          .join("")}</ul>`;
-        list.push({ k: "next", label: "Coming up", href: "#games", link: "See the fixtures", ms: 7000 });
-      }
-      list.push({ k: "red", label: "The lock", href: "#how", link: "How it works", ms: 4500 });
-      list.push({ k: "top2", label: "Full time", href: "#prize", link: "The prize", ms: 4500 });
-      slides = list.map((x) => ({ ...x, el: slideEl(x.k) }));
-      const k = list.map((x) => x.k).join();
-      if (k !== key) {
-        key = k;
+      data = h;
+      const key = Object.keys(HAS).map((k) => +ok(k)).join("");
+      if (cur < 0 || key !== avail) {
+        avail = key;
+        cycle = makeCycle();
         show(0);
-      } else head(slides[cur]);
+      } else if (cycle[cur] === "game" && ok("game")) head(S.game());
     }
     return { update };
+  })();
+
+  // How it works: a ball plays the 90 minutes, and each question locks as its minutes start.
+  (() => {
+    const box = $("#mt");
+    if (!box) return;
+    const segs = [...box.querySelectorAll(".mt-seg")];
+    const ht = box.querySelector(".mt-ht");
+    const ball = $("#mt-ball");
+    const minEl = $("#mt-min");
+    const nowEl = $("#mt-now");
+    const LOCKS = ["kickoff", "15'", "30'", "half-time", "60'", "75'"];
+    const HALF = 5500;
+    const BREAK = 1100;
+    const END = 2400;
+    const TOTAL = HALF * 2 + BREAK + END;
+    function paint(m, phase) {
+      const i = phase === "ht" ? 3 : Math.min(5, Math.floor(m / 15));
+      const f = phase === "ft" ? 1 : phase === "ht" ? 0 : (m - i * 15) / 15;
+      segs.forEach((s, j) => {
+        const done = j < i || phase === "ft";
+        s.classList.toggle("done", done);
+        s.classList.toggle("live", j === i && phase !== "ft");
+        s.style.setProperty("--p", done ? 1 : j === i ? f : 0);
+      });
+      let x;
+      let y;
+      if (phase === "ht" && ht.offsetWidth) {
+        x = ht.offsetLeft + ht.offsetWidth / 2;
+        y = segs[2].offsetTop + segs[2].offsetHeight;
+      } else {
+        const s = segs[phase === "ft" ? 5 : i];
+        x = s.offsetLeft + f * s.offsetWidth;
+        y = s.offsetTop + s.offsetHeight;
+      }
+      ball.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${Math.round(m * 26)}deg)`;
+      minEl.textContent = phase === "ht" ? "HT" : phase === "ft" ? "FT" : `${Math.floor(m)}'`;
+      nowEl.textContent =
+        phase === "ht" ? "Half-time. Question 4 locks now"
+        : phase === "ft" ? "Full time. The top 2 take the prize"
+        : m < 1 ? "Question 1 locks at kickoff"
+        : i < 5 ? `Question ${i + 1} is locked. Question ${i + 2} locks at ${LOCKS[i + 1]}`
+        : "Question 6 is locked. Full time next";
+    }
+    if (calm.matches) return paint(37, "play");
+    let seen = false;
+    let t0 = performance.now();
+    const loop = (t) => {
+      if (!seen) return;
+      const e = (t - t0) % TOTAL;
+      if (e < HALF) paint((45 * e) / HALF, "play");
+      else if (e < HALF + BREAK) paint(45, "ht");
+      else if (e < HALF * 2 + BREAK) paint(45 + (45 * (e - HALF - BREAK)) / HALF, "play");
+      else paint(90, "ft");
+      requestAnimationFrame(loop);
+    };
+    paint(0, "play");
+    new IntersectionObserver(([en]) => {
+      const was = seen;
+      seen = en.isIntersecting;
+      if (seen && !was) {
+        t0 = performance.now();
+        requestAnimationFrame(loop);
+      }
+    }).observe(box);
+  })();
+
+  // The prize: floodlights, LED boards and ticker tape run only while the ceremony is on screen.
+  (() => {
+    const cer = $("#ceremony");
+    if (cer) new IntersectionObserver(([en]) => cer.classList.toggle("in", en.isIntersecting)).observe(cer);
   })();
 
   function render(h) {

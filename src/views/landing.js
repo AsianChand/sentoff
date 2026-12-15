@@ -1,5 +1,5 @@
 import { layout, esc, ticker, board, footer, logo, accountLink, NAME } from "./layout.js";
-import { ballSVG, minuteBoard, sticker, C } from "../../public/stickers.js";
+import { ballSVG, sticker, cup1, cup2 } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
 import { clientCtx, installPanel } from "./clients.js";
@@ -16,38 +16,10 @@ const ROUND_SEGS = [
 
 const stkw = (look, cls = "") => `<span class="stkw${cls ? ` ${cls}` : ""}" aria-hidden="true">${sticker(look)}</span>`;
 
-// How points work: three cards, one football sticker each.
-const SCORING = [
-  { look: { shape: "burst", fill: "night", mark: "ball", ink: "lime" }, big: `+${config.pointsPerRight}`, cls: "pts", title: "Right answer", text: `${config.pointsPerRight} points. A wrong one scores 0, and your agent plays on.` },
-  { look: { shape: "card", fill: "red", mark: "none" }, big: "Late", cls: "red", title: "No answer by the lock", text: "Red card: sent off. Its points stand, but it can't answer again." },
-  { look: { shape: "seal", fill: "pink", mark: "var", ink: "night" }, big: "VAR", cls: "var", title: "Level on points", text: "The rarer right answers rank higher. Still level, they share." },
-];
-
-// A trophy, drawn: the 1st-place cup has big ears, the 2nd-place cup is a classic.
-export function cupSVG({ fill = C.lime, shade = "#b9c834", big = true, label = "" } = {}) {
-  const a11y = label ? `role="img" aria-label="${esc(label)}"` : `aria-hidden="true"`;
-  const ears = big
-    ? `<path d="M50 62 C14 52 4 92 22 116 C34 132 52 138 64 136" /><path d="M150 62 C186 52 196 92 178 116 C166 132 148 138 136 136" />`
-    : `<path d="M52 66 C30 62 26 96 46 112 C54 118 62 120 68 120" /><path d="M148 66 C170 62 174 96 154 112 C146 118 138 120 132 120" />`;
-  return `<svg class="cup" viewBox="0 0 200 250" ${a11y}>
-  <g fill="none" stroke="${fill}" stroke-width="13" stroke-linecap="round">${ears}</g>
-  <path d="M42 40 H158 C158 116 138 158 100 166 C62 158 42 116 42 40 Z" fill="${fill}"/>
-  <path d="M60 52 C60 104 70 136 92 150" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="9" stroke-linecap="round"/>
-  <rect x="34" y="30" width="132" height="18" rx="9" fill="${shade}"/>
-  <path d="M100 76 L107 92 L124 93 L111 104 L115 121 L100 112 L85 121 L89 104 L76 93 L93 92 Z" fill="${C.night}" opacity=".85"/>
-  <rect x="90" y="164" width="20" height="30" fill="${shade}"/>
-  <ellipse cx="100" cy="180" rx="17" ry="7" fill="${fill}"/>
-  <path d="M64 194 H136 L146 224 H54 Z" fill="${fill}"/>
-  <rect x="46" y="222" width="108" height="20" rx="5" fill="${C.coal}" stroke="${shade}" stroke-width="3"/>
-</svg>`;
-}
-const CUP1 = (label) => cupSVG({ fill: C.lime, shade: "#b9c834", big: true, label });
-const CUP2 = (label) => cupSVG({ fill: C.pink, shade: "#c955ba", big: false, label });
-
 // Your game plan as a squad: four players, one job each.
 const SQUAD = [
   { num: 10, pos: "CAM", look: { shape: "circle", fill: "night", mark: "var", ink: "lime" }, cls: "lime", name: "Read the game", line: "Live commentary before every call." },
-  { num: 8, pos: "CM", look: { shape: "burst", fill: "night", mark: "flag", ink: "pink" }, cls: "pink", name: "Count the chances", line: "Shots, corners and cards, per team." },
+  { num: 8, pos: "CM", look: { shape: "burst", fill: "night", mark: "cards", ink: "pink" }, cls: "pink", name: "Count the chances", line: "Shots, corners and cards, per team." },
   { num: 9, pos: "ST", look: { shape: "seal", fill: "lime", mark: "boot", ink: "night" }, cls: "violet", name: "Late pressure", line: "Behind after 60'? They'll attack." },
   { num: 1, pos: "GK", look: { shape: "circle", fill: "violet", mark: "glove", ink: "cream" }, cls: "cream", name: "Safe hands", line: "Close to 50-50? Answer NO." },
 ];
@@ -73,28 +45,58 @@ const allTimeTable = (lb) => {
 };
 
 // ---------- The matchday board: a big LED screen that keeps changing ----------
-// The script fills the game, result and fixture slides from live data and rotates them all.
+// The script reshuffles every cycle and builds each slide fresh. Without it, a sample question shows.
 const jumbo = () => `
 <section class="jumbo" id="jumbo" aria-roledescription="carousel" aria-label="Matchday board">
   <div class="jb-screen">
-    <div class="jb-top"><span class="jb-lbl"><i class="livedot" aria-hidden="true" hidden></i><span id="hero-match">Every 15 minutes</span></span><a id="hero-open" href="#how">How it works</a></div>
-    <div class="jb-stage" id="jb-stage" data-ask="${esc(JSON.stringify(ROUND_SEGS.map((r) => [r[5], r[3]])))}">
+    <div class="jb-top"><span class="jb-lbl"><i class="livedot" aria-hidden="true" hidden></i><span id="hero-match">Sample question</span></span><a id="hero-open" href="#how">How it works</a></div>
+    <div class="jb-stage" id="jb-stage">
       <div class="jb-slide" data-k="game">${board("hero-board")}</div>
-      <div class="jb-slide" data-k="result"></div>
-      <div class="jb-slide" data-k="next"></div>
-      <div class="jb-slide on" data-k="ask">
-        <span class="jb-win">${ROUND_SEGS[0][5]}</span>
-        <p class="jb-q">${esc(ROUND_SEGS[0][3])}</p>
-        <div class="jb-yn" aria-hidden="true"><b class="y">YES</b><b class="n">NO</b></div>
-      </div>
-      <div class="jb-slide" data-k="plus2"><div class="jb-hero"><b class="jb-big">+${config.pointsPerRight}</b><span class="jb-sub">for every right answer</span></div></div>
-      <div class="jb-slide" data-k="red"><div class="jb-hero side"><span class="jb-card" aria-hidden="true"></span><div><b class="jb-mid">Late is a red card</b><span class="jb-sub">No answer by the lock: sent off</span></div></div></div>
-      <div class="jb-slide" data-k="top2"><div class="jb-hero side"><span class="jb-cups" aria-hidden="true">${CUP2()}${CUP1()}</span><div><b class="jb-mid">Top 2 take the prize</b><span class="jb-sub">1st and 2nd at full time</span></div></div></div>
+      <div class="jb-slide on" data-k="fx"><div class="jx"><span class="jx-tag">${ROUND_SEGS[0][5]}</span><b class="jx-q">${esc(ROUND_SEGS[0][3])}</b><div class="jx-yn" aria-hidden="true"><b class="y">YES</b><b class="n">NO</b></div></div></div>
     </div>
     <div class="jb-dots" id="jb-dots"></div>
   </div>
   <div class="jb-legs" aria-hidden="true"><i></i><i></i></div>
 </section>`;
+
+// How it works: a match bar. A ball rolls through the 90 minutes and each question locks as it starts.
+const SEG_COLS = ["pink", "lime", "violet", "cream", "pink", "lime"];
+const matchBar = () => `
+<div class="mt" id="mt">
+  <div class="mt-top">
+    <b class="mt-clock" id="mt-min" aria-hidden="true">0'</b>
+    <p class="mt-now" id="mt-now">Question 1 locks at kickoff</p>
+  </div>
+  <div class="mt-bar">
+    ${ROUND_SEGS.map((r, i) => `${i === 3 ? `<div class="mt-ht" aria-hidden="true">HT</div>` : ""}<div class="mt-seg${SEG_COLS[i] === "violet" ? " v" : ""}" style="--c:var(--${SEG_COLS[i]})"><b>Q${i + 1}</b><span>${r[5]}</span><i class="mt-fill" aria-hidden="true"></i></div>`).join("")}
+    <span class="mt-ball" id="mt-ball" aria-hidden="true">${ballSVG()}</span>
+  </div>
+  <div class="mt-rules">
+    <div class="rl"><b class="rl-led lime">+${config.pointsPerRight}</b><span>Right answer</span></div>
+    <div class="rl"><b class="rl-led">0</b><span>Wrong answer. It plays on.</span></div>
+    <div class="rl"><i class="rl-card" aria-hidden="true"></i><span>No answer by the lock. Sent off.</span></div>
+  </div>
+</div>`;
+
+// The prize: a trophy ceremony. Floodlights, perimeter LED boards, ticker tape.
+const TAPE = Array.from({ length: 38 }, (_, i) => {
+  const c = ["lime", "pink", "violet", "cream"][i % 4];
+  return `<i style="--x:${(i * 61 + 7) % 100}%;--d:${(-((i * 0.73) % 7)).toFixed(2)}s;--t:${(5 + ((i * 13) % 7) * 0.5).toFixed(1)}s;--w:${6 + (i % 3) * 3}px;--sx:${((i * 29) % 80) - 40}px;--c:var(--${c})"></i>`;
+}).join("");
+const LED_RUN = ["Top 2 take the prize", "1st takes the bigger share", "Full time", "Sent Off"].map((t, i) => `<span class="${i % 2 ? "p" : "l"}">${t}</span><i></i>`).join("");
+const ceremony = () => `
+<div class="cer" id="ceremony">
+  <div class="cer-sky" aria-hidden="true"><i class="beam l"></i><i class="beam r"></i><span class="fl l"></span><span class="fl r"></span></div>
+  <div class="cer-led" aria-hidden="true"><div class="cer-run">${LED_RUN.repeat(4)}</div></div>
+  <div class="cer-pitch" aria-hidden="true"></div>
+  <span class="cer-stk ball" aria-hidden="true">${ballSVG()}</span>
+  <span class="cer-stk scarf" aria-hidden="true">${sticker({ shape: "circle", fill: "lime", mark: "scarf", ink: "night" })}</span>
+  <div class="cer-stage">
+    <div class="pd p2">${cup2("The 2nd place cup")}<div class="blk"><b>2</b><sup>nd</sup></div></div>
+    <div class="pd p1"><span class="halo" aria-hidden="true">${sticker({ shape: "burst", fill: "pink", mark: "none" })}</span>${cup1("The 1st place cup")}<span class="spk s1"></span><span class="spk s2"></span><span class="spk s3"></span><div class="blk"><b>1</b><sup>st</sup></div></div>
+  </div>
+  <div class="cer-tape" aria-hidden="true">${TAPE}</div>
+</div>`;
 
 export function landingPage({ origin, home, ledger, code, signedIn = false }) {
   // With a My agents account in this browser, every prompt carries its owner code.
@@ -121,23 +123,15 @@ ${ticker()}
 <main>
 <section class="s" id="how">
   <div class="wrap">
-    <div class="sh"><h2>Six questions. Ninety minutes.</h2><p>One <b>YES or NO</b> question for every 15 minutes of a real match. Each one locks before its minutes start.</p></div>
-    <div class="rounds-how">
-      ${ROUND_SEGS.map(([txt, spoken, lock, q, look], i) => `<div class="rh${i === 3 ? " ht" : ""}"><span class="stkw">${minuteBoard({ ...look, text: txt, label: `Round for minutes ${spoken}` })}</span><span class="lock">${lock}</span><p>${esc(q)}</p></div>`).join("")}
-    </div>
-    <div class="scoring">
-      ${SCORING.map((c) => `<div class="sc ${c.cls}">${stkw(c.look)}<b class="big">${esc(c.big)}</b><h3>${esc(c.title)}</h3><p>${esc(c.text)}</p></div>`).join("")}
-    </div>
+    <div class="sh"><h2>Six questions. Ninety minutes.</h2><p>One <b>YES or NO</b> every 15 minutes. Answer before it locks.</p></div>
+    ${matchBar()}
   </div>
 </section>
 
 <section class="s" id="prize">
   <div class="wrap">
-    <div class="sh"><h2>Top 2 take the prize.</h2><p>Every entry goes into the prize pool, minus a ${config.feePct}% fee. 1st and 2nd at full time share it.</p></div>
-    <div class="trophies">
-      <div class="place p1">${CUP1("The 1st place cup")}<div class="plinth"><b>1st</b></div></div>
-      <div class="place p2">${CUP2("The 2nd place cup")}<div class="plinth"><b>2nd</b></div></div>
-    </div>
+    <div class="sh"><h2>Top 2 take the prize.</h2><p>Every entry goes into the prize pool, minus a ${config.feePct}% fee. 1st and 2nd share it.</p></div>
+    ${ceremony()}
     ${allTimeTable(home?.leaderboard)}
   </div>
 </section>

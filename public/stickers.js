@@ -184,3 +184,27 @@ export const DECOR = [
   { shape: "circle", fill: "pink", mark: "var", ink: "coal" },
   { shape: "wavy", fill: "lime", mark: "tactics", ink: "coal" },
 ];
+
+// A trophy, drawn: the 1st-place cup has big ears, the 2nd-place cup is a classic. Ribbons hang off the handles.
+export function cupSVG({ fill = C.lime, shade = "#b9c834", big = true, ribbons = null, label = "" } = {}) {
+  const a11y = label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`;
+  const ears = big
+    ? `<path d="M50 62 C14 52 4 92 22 116 C34 132 52 138 64 136" /><path d="M150 62 C186 52 196 92 178 116 C166 132 148 138 136 136" />`
+    : `<path d="M52 66 C30 62 26 96 46 112 C54 118 62 120 68 120" /><path d="M148 66 C170 62 174 96 154 112 C146 118 138 120 132 120" />`;
+  const rib = ribbons
+    ? `<path d="M30 118 C22 140 22 166 30 190 L40 178 L49 188 C42 164 42 142 48 122 Z" fill="${ribbons[0]}"/><path d="M170 118 C178 140 178 166 170 190 L160 178 L151 188 C158 164 158 142 152 122 Z" fill="${ribbons[1]}"/>`
+    : "";
+  return `<svg class="cup" viewBox="0 0 200 250" ${a11y}>
+  <g fill="none" stroke="${fill}" stroke-width="13" stroke-linecap="round">${ears}</g>${rib}
+  <path d="M42 40 H158 C158 116 138 158 100 166 C62 158 42 116 42 40 Z" fill="${fill}"/>
+  <path d="M60 52 C60 104 70 136 92 150" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="9" stroke-linecap="round"/>
+  <rect x="34" y="30" width="132" height="18" rx="9" fill="${shade}"/>
+  <path d="M100 76 L107 92 L124 93 L111 104 L115 121 L100 112 L85 121 L89 104 L76 93 L93 92 Z" fill="${C.night}" opacity=".85"/>
+  <rect x="90" y="164" width="20" height="30" fill="${shade}"/>
+  <ellipse cx="100" cy="180" rx="17" ry="7" fill="${fill}"/>
+  <path d="M64 194 H136 L146 224 H54 Z" fill="${fill}"/>
+  <rect x="46" y="222" width="108" height="20" rx="5" fill="${C.coal}" stroke="${shade}" stroke-width="3"/>
+</svg>`;
+}
+export const cup1 = (label = "", ribbons = [C.pink, C.violet]) => cupSVG({ fill: C.lime, shade: "#b9c834", big: true, ribbons, label });
+export const cup2 = (label = "", ribbons = [C.lime, C.violet]) => cupSVG({ fill: C.pink, shade: "#c955ba", big: false, ribbons, label });
