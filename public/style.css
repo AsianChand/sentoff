@@ -1497,24 +1497,19 @@ html { scroll-snap-type: y proximity; }
 .stands { scroll-snap-align: start; }
 .ftbar { scroll-snap-align: end; }
 
-/* Footer wordmark: letters rise in, lift towards the pointer, and do the crowd wave. */
-.fm .fl, .fm .fc { display: inline-block; }
-.fm .fl > i { display: inline-block; font-style: normal; transform-origin: 50% 90%; transform: translateY(calc(var(--k, 0) * -0.17em)) rotate(calc(var(--k, 0) * var(--tilt))) scale(calc(1 + var(--k, 0) * 0.06)); color: color-mix(in srgb, var(--lime) calc(var(--k, 0) * 90%), var(--cream)); }
-.fm .fo { margin-left: -0.3em; }
+/* Footer wordmark: a little pitch. Your pointer is the ball; kick the letters about. */
+.ftplay { position: relative; z-index: 2; touch-action: pan-y; }
+@media (hover: hover) and (pointer: fine) { .ftplay { cursor: none; } }
+.fm .fl { display: inline-block; will-change: transform; }
+.fm .fl > i { display: inline-block; font-style: normal; }
+.fm .fo { position: relative; margin-left: -0.3em; }
 .fm .fo .wo { margin-left: 0; }
-.fm .fo > i { color: var(--cream); }
-.fm .fc { transform-origin: 40% 95%; }
-.fm .fc .rc { margin-left: 0.06em; }
-.ftmark.armed .fl, .ftmark.armed .fc { opacity: 0; }
-.ftmark.armed.in .fl { animation: fmrise 0.8s calc(var(--i) * 75ms) cubic-bezier(0.2, 1.4, 0.4, 1) both; }
-.ftmark.armed.in .fc { animation: fmcard 0.9s 0.62s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
-.ftmark.armed.in .pea { animation: rattle 0.28s 0.55s ease 3; }
-.ftmark.armed.ready .fl, .ftmark.armed.ready .fc { opacity: 1; animation: none; }
-.ftmark.armed.ready .pea { animation: none; }
-.ftmark.armed.ready.shown .fl { animation: fmflinch 0.6s calc((6 - var(--i)) * 55ms) ease-out; }
-.ftmark.armed.ready.shown .fc { animation: fmshow 1s cubic-bezier(0.3, 1.4, 0.5, 1); }
-.ftmark.armed.ready.shown .pea { animation: rattle 0.28s ease 3; }
-@keyframes fmrise { 0% { opacity: 0; transform: translateY(85%) rotate(calc(var(--tilt) * 3)); } 100% { opacity: 1; transform: none; } }
-@keyframes fmcard { 0% { opacity: 0; transform: translateY(70%) rotate(-75deg) scale(0.3); } 100% { opacity: 1; transform: none; } }
-@keyframes fmshow { 0% { transform: none; } 22% { transform: translateY(-28%) rotate(20deg) scale(1.2); } 40% { transform: translateY(-24%) rotate(6deg) scale(1.18); } 58% { transform: translateY(-26%) rotate(16deg) scale(1.19); } 76% { transform: translateY(-24%) rotate(9deg) scale(1.18); } 100% { transform: none; } }
-@keyframes fmflinch { 0%, 100% { transform: none; } 35% { transform: translateY(-12%) rotate(var(--tilt)); } 65% { transform: translateY(3%); } }
+.fm .fo .fblow { position: absolute; left: -0.34em; top: -0.16em; width: 0.34em; height: 0.34em; opacity: 0; pointer-events: none; overflow: visible; }
+.ftmark.blow .fblow { animation: fblow 0.5s ease-out 2; }
+.ftmark.blow .fo > i { animation: fwig 0.25s ease 2; }
+.ftmark.blow .pea { animation: rattle 0.22s ease 4; }
+@keyframes fblow { 0% { opacity: 0; transform: translateX(12%) scale(0.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateX(-35%) scale(1.2); } }
+@keyframes fwig { 50% { transform: rotate(-8deg) scale(1.1); } }
+.fball { position: absolute; left: 0; top: 0; width: clamp(30px, 4vw, 54px); pointer-events: none; opacity: 0; transition: opacity 0.15s ease; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 0.35)); z-index: 3; }
+.fball svg { display: block; width: 100%; height: auto; }
+.ftplay.on .fball { opacity: 1; }

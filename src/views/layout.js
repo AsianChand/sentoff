@@ -92,11 +92,10 @@ const ZONES = [
   ["bottom", "middle"],
   ["bottom", "right"],
 ];
-// The footer wordmark, one span per letter so each can move: it rises in, reacts to the pointer,
-// and does the crowd wave. The whistle's pea follows the pointer.
-const TILT = ["-6deg", "5deg", "-4deg", "6deg", "-3deg", "5deg", "-6deg"];
-const fl = (c, i) => `<span class="fl${c ? "" : " fo"}" style="--i:${i};--tilt:${TILT[i]}"><i>${c || whistleO()}</i></span>`;
-const footMark = () => `<a class="ftmark" href="/" aria-label="${NAME} home"><span class="logo fm"><span class="lw" aria-hidden="true">${["S", "e", "n", "t"].map(fl).join("")} ${fl("", 4)}${fl("f", 5)}${fl("f", 6)}<span class="fc">${cardGlyph()}</span></span></span></a>`;
+// The footer wordmark is a little pitch: one span per letter so each can be kicked about.
+const BLOW = `<svg class="fblow" viewBox="0 0 40 40" aria-hidden="true"><path d="M30 10L9 3M30 19H5M30 28L9 36" fill="none" stroke="#dff046" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+const fl = (c, i) => `<span class="fl${c ? "" : " fo"}" data-i="${i}"><i>${c || whistleO()}</i>${c ? "" : BLOW}</span>`;
+const footMark = () => `<div class="ftplay" role="img" aria-label="${NAME}"><div class="ftmark"><span class="logo fm"><span class="lw" aria-hidden="true">${["S", "e", "n", "t"].map(fl).join("")} ${fl("", 4)}${fl("f", 5)}${fl("f", 6)}<span class="fl fc" data-i="7">${cardGlyph()}</span></span></span></div><span class="fball" aria-hidden="true">${ballSVG()}</span></div>`;
 const FOOT_NAV = [["How it works", "/#how"], ["The prize", "/#prize"], ["Fixtures", "/#games"]];
 const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP card", "/.well-known/mcp/server-card.json"]];
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">

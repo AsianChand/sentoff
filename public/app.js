@@ -2360,116 +2360,500 @@ function penalties() {
 
 penalties();
 
-// The footer wordmark. It rises in when the footer comes into view. Letters near the pointer lift
-// and light up, the whistle's pea rolls towards the pointer, touching the red card has the referee
-// show it, and every few seconds the crowd does a wave across the word.
+// The footer wordmark is a little pitch, and your pointer is the ball. Kick the letters and they
+// fly, spin, bounce off the walls and land on their sides. Once they settle the whistle blows and
+// they hop back into line. Hit the red card and the referee sends off the last letter you kicked:
+// it walks off the pitch, then comes back on. When the footer first shows, a ball rolls in and
+// bowls the word over. On a phone, tap to kick.
 (() => {
-  const mark = $(".ftmark");
-  if (!mark || calm.matches) return;
-  const items = [...mark.querySelectorAll(".fl")];
-  const inner = items.map((el) => el.firstElementChild);
-  const card = mark.querySelector(".fc");
-  const pea = mark.querySelector(".pea");
-  const wo = mark.querySelector(".wo");
-  const zone = mark.closest(".ftbar") || mark;
-  const k = items.map(() => 0);
-  let px = null;
-  let py = null;
-  let wave = 0;
-  let raf = 0;
-  let inView = false;
-  let peaX = 0;
-  let peaY = 0;
-  mark.classList.add("armed");
-  new IntersectionObserver(
-    ([e]) => {
-      inView = e.isIntersecting;
-      if (inView && !mark.classList.contains("in")) {
-        mark.classList.add("in");
-        setTimeout(() => mark.classList.add("ready"), 1650);
-      }
-    },
-    { threshold: 0.3 },
-  ).observe(mark);
+  const play = $(".ftplay");
+  const mark = play?.querySelector(".ftmark");
+  const ballEl = play?.querySelector(".fball");
+  if (!play || !mark || !ballEl || calm.matches) return;
+  const bar = play.closest(".ftbar") || play;
+  const B = [...mark.querySelectorAll(".fl")].map((el) => ({
+    el,
+    x: 0,
+    y: 0,
+    a: 0,
+    s: 1,
+    vx: 0,
+    vy: 0,
+    va: 0,
+    mode: "home",
+    still: 0,
+    hit: 0,
+  }));
+  const W = B.find((b) => b.el.classList.contains("fo"));
+  const C = B.find((b) => b.el.classList.contains("fc"));
+  let F = 100;
+  let ready = false;
 
-  const show = () => {
-    if (!mark.classList.contains("ready") || mark.classList.contains("shown")) return;
-    mark.classList.add("shown");
-    setTimeout(() => mark.classList.remove("shown"), 1150);
-  };
-  card?.addEventListener("pointerenter", show);
-  const kick = () => raf || (raf = requestAnimationFrame(tick));
-  zone.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse") return;
-    px = e.clientX;
-    py = e.clientY;
-    kick();
-  });
-  zone.addEventListener("pointerleave", () => {
-    px = py = null;
-    kick();
-  });
-  // The crowd wave: a pretend pointer sweeps across the word, then the card comes out.
-  setInterval(() => {
-    if (inView && px == null && !wave && !document.hidden && mark.classList.contains("ready")) {
-      wave = performance.now();
-      kick();
-    }
-  }, 6500);
-
-  function tick(now) {
-    raf = 0;
-    const mr = mark.getBoundingClientRect();
-    let cx = px;
-    let near = 0;
-    if (wave) {
-      const p = (now - wave) / 1900;
-      if (p >= 1) {
-        wave = 0;
-        show();
-      } else {
-        cx = mr.left - mr.width * 0.12 + p * mr.width * 1.24;
-        near = 1;
+  // Home positions, sizes and pivots, measured with every letter in place.
+  function measure() {
+    for (const b of B)
+      Object.assign(b, {
+        x: 0,
+        y: 0,
+        a: 0,
+        s: 1,
+        vx: 0,
+        vy: 0,
+        va: 0,
+        mode: "home",
+      });
+    for (const b of B) b.el.style.transform = "";
+    const pr = play.getBoundingClientRect();
+    F = parseFloat(getComputedStyle(mark.querySelector(".logo")).fontSize) || 100;
+    for (const b of B) {
+      const r = b.el.getBoundingClientRect();
+      let ox = r.width / 2;
+      let oy = r.height / 2;
+      b.hw = r.width * 0.42;
+      b.hh = r.height * 0.4;
+      if (b === W) {
+        const w = b.el.querySelector(".wo").getBoundingClientRect();
+        ox = w.left - r.left + (w.width * 98) / 148;
+        oy = w.top - r.top + w.height / 2;
+        b.hw = b.hh = w.height / 2;
       }
+      b.el.style.transformOrigin = `${ox}px ${oy}px`;
+      b.hx = r.left - pr.left + ox;
+      b.hy = r.top - pr.top + oy;
+      b.r = b === W ? b.hh * 0.95 : ((b.hw + b.hh) / 2) * 0.95;
     }
-    if (!wave && px != null) {
-      const dy = py < mr.top ? mr.top - py : py > mr.bottom ? py - mr.bottom : 0;
-      near = Math.max(0, 1 - dy / (mr.height * 1.3));
-    }
-    const R = mr.width * (wave ? 0.22 : 0.17);
-    let moving = !!wave;
-    items.forEach((el, i) => {
-      const r = el.getBoundingClientRect();
-      const t = cx == null || !near ? 0 : Math.max(0, 1 - Math.abs(r.left + r.width / 2 - cx) / R) ** 1.4 * near;
-      k[i] += (t - k[i]) * 0.2;
-      if (Math.abs(t - k[i]) > 0.003) moving = true;
-      else k[i] = t;
-      inner[i].style.setProperty("--k", k[i].toFixed(3));
-    });
-    // The pea rolls inside the whistle's chamber (centre 98,50; it can travel 14 units).
-    if (pea && wo) {
-      const wr = wo.getBoundingClientRect();
-      const ccx = wr.left + (wr.width * 98) / 148;
-      const ccy = wr.top + wr.height / 2;
-      const lx = wave ? cx : px;
-      const ly = wave ? ccy : py;
-      let tx = 0;
-      let ty = 0;
-      if (lx != null) {
-        const dx = lx - ccx;
-        const dy = ly - ccy;
-        const d = Math.hypot(dx, dy) || 1;
-        const m = Math.min(1, d / (wr.height * 1.2));
-        tx = 98 + (dx / d) * 14 * m - 103;
-        ty = 50 + (dy / d) * 14 * m - 57;
-      }
-      peaX += (tx - peaX) * 0.22;
-      peaY += (ty - peaY) * 0.22;
-      if (Math.abs(tx - peaX) + Math.abs(ty - peaY) > 0.05) moving = true;
-      pea.style.transform = `translate(${peaX.toFixed(2)}px, ${peaY.toFixed(2)}px)`;
-    }
-    if (moving) kick();
+    // Neighbours that overlap a little at home (the whistle and the t) may keep that overlap.
+    for (const p of B)
+      p.near = B.map((q) => Math.min(p.r + q.r, Math.hypot(p.hx - q.hx, p.hy - q.hy) * 0.97));
+    ready = true;
   }
+  const ext = (b, a) => {
+    const t = (a * Math.PI) / 180;
+    const c = Math.abs(Math.cos(t));
+    const s = Math.abs(Math.sin(t));
+    return [b.hw * c + b.hh * s, b.hw * s + b.hh * c];
+  };
+  const put = (b) =>
+    (b.el.style.transform =
+      b.mode === "home"
+        ? ""
+        : `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) rotate(${b.a.toFixed(1)}deg) scale(${b.s})`);
+  const norm = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+
+  let lastKicked = null;
+  let regroupAt = 0;
+  let playStart = 0;
+  let off = null;
+  let calmUntil = 0;
+  const wake = (b) => {
+    if (b.mode === "script" || b === C) return;
+    if (b.mode === "home" || b.mode === "back") {
+      b.mode = "free";
+      b.still = 0;
+      if (!playStart) playStart = performance.now();
+    }
+    regroupAt = 0;
+  };
+  let blowT = 0;
+  const blow = () => {
+    mark.classList.remove("blow");
+    void mark.offsetWidth;
+    mark.classList.add("blow");
+    clearTimeout(blowT);
+    blowT = setTimeout(() => mark.classList.remove("blow"), 1100);
+  };
+
+  // The ball: the mouse pointer, or the kick-off ball rolling in.
+  const ball = { on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, spin: 0 };
+  let intro = null;
+  play.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !ready) return;
+    const pr = play.getBoundingClientRect();
+    const nx = e.clientX - pr.left;
+    const ny = e.clientY - pr.top;
+    const now = performance.now();
+    if (ball.on && !intro) {
+      const dt = Math.max(8, now - ball.t) / 1000;
+      ball.vx = ball.vx * 0.4 + ((nx - ball.x) / dt) * 0.6;
+      ball.vy = ball.vy * 0.4 + ((ny - ball.y) / dt) * 0.6;
+      ball.spin += (nx - ball.x) * 2.2;
+    }
+    intro = null;
+    Object.assign(ball, { on: true, x: nx, y: ny, t: now });
+    play.classList.add("on");
+    kick();
+  });
+  play.addEventListener("pointerleave", () => {
+    if (intro) return;
+    ball.on = false;
+    play.classList.remove("on");
+  });
+  // On a phone: tap and everything near the tap pops up and away.
+  play.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || !ready) return;
+    const pr = play.getBoundingClientRect();
+    const tx = e.clientX - pr.left;
+    const ty = e.clientY - pr.top;
+    for (const b of B) {
+      if (b.mode === "script") continue;
+      const dx = b.hx + b.x - tx;
+      const dy = b.hy + b.y - ty;
+      const d = Math.hypot(dx, dy) || 1;
+      const reach = F * 1.3;
+      if (d > reach) continue;
+      if (b === C) {
+        sendOff();
+        continue;
+      }
+      const f = 1 - d / reach;
+      wake(b);
+      b.vx += (dx / d) * F * 7 * f;
+      b.vy += -F * (6 + 5 * f);
+      b.va += (Math.random() - 0.5) * 900 * f;
+      if (b === W) blow();
+      lastKicked = b;
+    }
+    kick();
+  });
+
+  // The referee sends off the last letter you kicked: the card flies over it, it walks off, and
+  // a little later it comes back on from the same side.
+  function sendOff() {
+    if (off) return;
+    const pool = B.filter((b) => b !== C && b.mode !== "script");
+    const v =
+      lastKicked && lastKicked !== C && lastKicked.mode !== "script"
+        ? lastKicked
+        : pool[(Math.random() * pool.length) | 0];
+    if (!v) return;
+    const pw = play.getBoundingClientRect().width;
+    off = { v, t0: performance.now(), side: v.hx + v.x < pw / 2 ? -1 : 1 };
+    for (const b of [v, C]) {
+      b.mode = "script";
+      b.from = { x: b.x, y: b.y, a: norm(b.a) };
+    }
+    regroupAt = 0;
+    kick();
+  }
+
+  let raf = 0;
+  let last = 0;
+  const kick = () => raf || (raf = requestAnimationFrame(frame));
+  const easeBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
+  const easeOut = (t) => 1 - (1 - t) ** 3;
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function frame(now) {
+    raf = 0;
+    const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60);
+    last = now;
+    const pr = play.getBoundingClientRect();
+    const fb = bar.getBoundingClientRect();
+    const L = fb.left - pr.left;
+    const R = fb.right - pr.left;
+    const T = fb.top - pr.top + 2;
+    const g = F * 17;
+    const rb = ballEl.offsetWidth / 2;
+
+    // Kick-off ball: rolls in from the left, low, and keeps going.
+    if (intro) {
+      const t = (now - intro.t0) / 1000;
+      ball.x = L - rb + t * intro.v;
+      ball.y = intro.y;
+      ball.vx = intro.v;
+      ball.vy = 0;
+      ball.spin += intro.v * dt * 2.2;
+      if (ball.x > R + rb) {
+        intro = null;
+        ball.on = false;
+        play.classList.remove("on");
+      }
+    }
+
+    // The ball meets the letters.
+    if (ball.on) {
+      const sp = Math.hypot(ball.vx, ball.vy);
+      for (const b of B) {
+        if (b.mode === "script") continue;
+        const dx = b.hx + b.x - ball.x;
+        const dy = b.hy + b.y - ball.y;
+        const d = Math.hypot(dx, dy) || 0.01;
+        const min = rb + b.r;
+        if (d >= min) continue;
+        const nx = dx / d;
+        const ny = dy / d;
+        if (b === C) {
+          if (!intro) sendOff();
+          continue;
+        }
+        wake(b);
+        b.x += nx * (min - d);
+        b.y += ny * (min - d);
+        if (now - b.hit > 110) {
+          b.hit = now;
+          const vn = Math.max(0, ball.vx * nx + ball.vy * ny);
+          const push = vn * 1.1 + F * 2.4;
+          b.vx = b.vx * 0.3 + nx * push + ball.vx * 0.3;
+          b.vy = b.vy * 0.3 + ny * push + ball.vy * 0.3 - F * 4.5;
+          b.va += ((ball.vx * ny - ball.vy * nx) / b.r) * 12 + (Math.random() - 0.5) * 200;
+          b.va = Math.max(-720, Math.min(720, b.va));
+          if (b === W) blow();
+          lastKicked = b;
+        }
+      }
+      if (!intro) {
+        ball.vx *= 0.82;
+        ball.vy *= 0.82;
+        if (sp < 4) ball.vx = ball.vy = 0;
+      }
+      ballEl.style.transform = `translate(${(ball.x - rb).toFixed(1)}px, ${(ball.y - rb).toFixed(1)}px) rotate(${ball.spin.toFixed(0)}deg)`;
+    }
+
+    // Free letters: gravity, the floor (their own baseline), the walls and the top of the footer.
+    for (let step = 0; step < 2; step++) {
+      const h = dt / 2;
+      for (const b of B) {
+        if (b.mode !== "free") continue;
+        b.vy += g * h;
+        b.vx *= 1 - 0.25 * h;
+        b.x += b.vx * h;
+        b.y += b.vy * h;
+        b.a += b.va * h;
+        const [ex, ey] = ext(b, b.a);
+        const floor = b.hh - ey;
+        b.ground = false;
+        if (b.y >= floor) {
+          b.y = floor;
+          b.vy = b.vy > F * 1.4 ? -b.vy * 0.42 : 0;
+          b.vx *= 0.86;
+          b.ground = true;
+          // Resting, a letter rolls onto its nearest side.
+          const tgt = Math.round(b.a / 90) * 90;
+          b.va += ((tgt - b.a) * 55 - b.va * 9) * h;
+        }
+        if (b.hx + b.x - ex < L) {
+          b.x = L + ex - b.hx;
+          b.vx = Math.abs(b.vx) * 0.5;
+          b.va *= -0.6;
+        }
+        if (b.hx + b.x + ex > R) {
+          b.x = R - ex - b.hx;
+          b.vx = -Math.abs(b.vx) * 0.5;
+          b.va *= -0.6;
+        }
+        if (b.hy + b.y - ey < T) {
+          b.y = T + ey - b.hy;
+          b.vy = Math.abs(b.vy) * 0.4;
+        }
+      }
+      // Letters knock into each other.
+      for (let pass = 0; pass < 3; pass++)
+        for (let i = 0; i < B.length; i++) {
+          for (let j = i + 1; j < B.length; j++) {
+            const p = B[i];
+            const q = B[j];
+            if (p.mode !== "free" && q.mode !== "free") continue;
+            if (p.mode === "script" || q.mode === "script") continue;
+            const dx = q.hx + q.x - (p.hx + p.x);
+            const dy = q.hy + q.y - (p.hy + p.y);
+            const d = Math.hypot(dx, dy) || 0.01;
+            const min = p.near[j];
+            if (d >= min) continue;
+            const nx = dx / d;
+            const ny = dy / d;
+            const rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+            if ((q === C || p === C) && rel > F * 2 && performance.now() > calmUntil) sendOff();
+            if (pass === 0) for (const s of [p, q]) if (s.mode !== "free" && rel > F * 1.6) wake(s);
+            const pf = p.mode === "free";
+            const qf = q.mode === "free";
+            const over = min - d;
+            if (pf && qf) {
+              p.x -= (nx * over) / 2;
+              p.y -= (ny * over) / 2;
+              q.x += (nx * over) / 2;
+              q.y += (ny * over) / 2;
+              // One letter resting on another counts as standing on the ground.
+              if (ny > 0.6) p.ground = true;
+              if (ny < -0.6) q.ground = true;
+              if (rel > 0 && pass === 0) {
+                const jn = rel * 0.75;
+                p.vx -= nx * jn;
+                p.vy -= ny * jn;
+                q.vx += nx * jn;
+                q.vy += ny * jn;
+                p.va += (Math.random() - 0.5) * 120;
+                q.va += (Math.random() - 0.5) * 120;
+              }
+            } else {
+              const m = pf ? p : q;
+              const sgn = pf ? -1 : 1;
+              m.x += sgn * nx * over;
+              m.y += sgn * ny * over;
+              if (sgn * ny < -0.6) m.ground = true;
+              const vn = m.vx * nx + m.vy * ny;
+              if (sgn * vn < 0) {
+                m.vx -= nx * vn * 1.4;
+                m.vy -= ny * vn * 1.4;
+              }
+            }
+          }
+        }
+      // Pushed apart, nobody goes through the floor or the walls.
+      for (const b of B) {
+        if (b.mode !== "free") continue;
+        const [ex, ey] = ext(b, b.a);
+        if (b.y > b.hh - ey) {
+          b.y = b.hh - ey;
+          if (b.vy > 0) b.vy = 0;
+        }
+        b.x = Math.min(R - ex - b.hx, Math.max(L + ex - b.hx, b.x));
+      }
+    }
+
+    // Once everything has settled, the whistle goes and they hop back into line.
+    let busy = false;
+    const free = B.filter((b) => b.mode === "free");
+    for (const b of free) {
+      const calmNow = b.ground && Math.abs(b.vx) < F * 0.3 && Math.abs(b.vy) < F * 0.3 && Math.abs(b.va) < 30;
+      b.still = calmNow ? b.still + dt : 0;
+    }
+    if (free.length && !regroupAt && (free.every((b) => b.still > 0.45) || now - playStart > 7000))
+      regroupAt = now + 450;
+    if (regroupAt && now >= regroupAt) {
+      regroupAt = 0;
+      playStart = 0;
+      blow();
+      free
+        .sort((p, q) => p.hx - q.hx)
+        .forEach((b, k) => {
+          b.mode = "back";
+          b.t0 = now + 260 + k * 70;
+          b.from = { x: b.x, y: b.y, a: norm(b.a) };
+        });
+    }
+    for (const b of B) {
+      if (b.mode !== "back") continue;
+      const t = Math.min(1, Math.max(0, (now - b.t0) / 620));
+      const e = easeBack(t);
+      b.x = b.from.x * (1 - e);
+      b.y = b.from.y * (1 - e) - Math.sin(Math.PI * t) * F * 0.42;
+      b.a = b.from.a * (1 - e);
+      if (t >= 1)
+        Object.assign(b, {
+          mode: "home",
+          x: 0,
+          y: 0,
+          a: 0,
+          vx: 0,
+          vy: 0,
+          va: 0,
+        });
+    }
+
+    // The send-off, scripted.
+    if (off) {
+      const { v, side } = off;
+      const t = now - off.t0;
+      const vx = v.hx + v.x;
+      // The card flies over the letter, the referee shows it, then puts it away.
+      if (t < 420) {
+        const e = easeOut(t / 420);
+        C.x = lerp(C.from.x, vx - C.hx, e);
+        C.y = lerp(C.from.y, v.hy - C.hy - F * 0.95, e);
+        C.a = lerp(C.from.a, 10, e);
+        C.s = lerp(1, 1.3, e);
+      } else if (t < 1250) {
+        C.x = vx - C.hx;
+        C.a = 10 + Math.sin(t / 26) * 7;
+      } else if (t < 1750) {
+        const e = easeOut((t - 1250) / 500);
+        const sx = vx - C.hx;
+        C.x = lerp(sx, 0, e);
+        C.y = lerp(v.hy - C.hy - F * 0.95, 0, e);
+        C.a = lerp(10, 0, e);
+        C.s = lerp(1.3, 1, e);
+      } else if (C.mode === "script") Object.assign(C, { mode: "home", x: 0, y: 0, a: 0, s: 1 });
+      // The letter stands up, waits for the card, walks off, and later comes back on.
+      const exitX = side < 0 ? L - v.hx - F : R - v.hx + F;
+      const walk = (u) => -Math.abs(Math.sin(u * Math.PI * 7)) * F * 0.07;
+      if (t < 420) {
+        const e = easeOut(t / 420);
+        v.x = v.from.x;
+        v.y = lerp(v.from.y, 0, e);
+        v.a = lerp(v.from.a, 0, e);
+      } else if (t < 1250) {
+        v.a = Math.sin(t / 60) * 3;
+      } else if (t < 2650) {
+        if (!off.wx) off.wx = v.x;
+        const u = (t - 1250) / 1400;
+        v.x = lerp(off.wx, exitX, u * u);
+        v.y = walk(u);
+        v.a = side * 7 + Math.sin(u * Math.PI * 7) * 5;
+      } else if (t < 4300) {
+        v.x = exitX;
+      } else if (t < 5500) {
+        const u = (t - 4300) / 1200;
+        v.x = lerp(exitX, 0, easeOut(u));
+        v.y = walk(u);
+        v.a = -side * 6 * (1 - u);
+      } else {
+        Object.assign(v, {
+          mode: "home",
+          x: 0,
+          y: 0,
+          a: 0,
+          vx: 0,
+          vy: 0,
+          va: 0,
+        });
+        off = null;
+        blow();
+      }
+      busy = true;
+    }
+
+    for (const b of B) put(b);
+    if (busy || intro || B.some((b) => b.mode !== "home") || (ball.on && (ball.vx || ball.vy))) kick();
+    else last = 0;
+  }
+
+  const start = () => {
+    measure();
+    new IntersectionObserver(
+      ([e], io) => {
+        if (!e.isIntersecting) return;
+        io.disconnect();
+        // Kick-off: a ball rolls in low and bowls the word over.
+        setTimeout(() => {
+          if (ball.on) return;
+          const pr = play.getBoundingClientRect();
+          const base = Math.max(...B.map((b) => b.hy));
+          intro = {
+            t0: performance.now(),
+            v: Math.max(900, pr.width * 1.5),
+            y: base + F * 0.12,
+          };
+          calmUntil = performance.now() + 3000;
+          ball.on = true;
+          play.classList.add("on");
+          kick();
+        }, 450);
+      },
+      { threshold: 0.6 },
+    ).observe(play);
+  };
+  (document.fonts?.ready || Promise.resolve()).then(start);
+  let rz = 0;
+  addEventListener("resize", () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => {
+      off = null;
+      intro = null;
+      regroupAt = 0;
+      measure();
+      for (const b of B) put(b);
+    }, 150);
+  });
 })();
 
 // ================= The onchain ledger (home page) =================
