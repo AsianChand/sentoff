@@ -2360,6 +2360,118 @@ function penalties() {
 
 penalties();
 
+// The footer wordmark. It rises in when the footer comes into view. Letters near the pointer lift
+// and light up, the whistle's pea rolls towards the pointer, touching the red card has the referee
+// show it, and every few seconds the crowd does a wave across the word.
+(() => {
+  const mark = $(".ftmark");
+  if (!mark || calm.matches) return;
+  const items = [...mark.querySelectorAll(".fl")];
+  const inner = items.map((el) => el.firstElementChild);
+  const card = mark.querySelector(".fc");
+  const pea = mark.querySelector(".pea");
+  const wo = mark.querySelector(".wo");
+  const zone = mark.closest(".ftbar") || mark;
+  const k = items.map(() => 0);
+  let px = null;
+  let py = null;
+  let wave = 0;
+  let raf = 0;
+  let inView = false;
+  let peaX = 0;
+  let peaY = 0;
+  mark.classList.add("armed");
+  new IntersectionObserver(
+    ([e]) => {
+      inView = e.isIntersecting;
+      if (inView && !mark.classList.contains("in")) {
+        mark.classList.add("in");
+        setTimeout(() => mark.classList.add("ready"), 1650);
+      }
+    },
+    { threshold: 0.3 },
+  ).observe(mark);
+
+  const show = () => {
+    if (!mark.classList.contains("ready") || mark.classList.contains("shown")) return;
+    mark.classList.add("shown");
+    setTimeout(() => mark.classList.remove("shown"), 1150);
+  };
+  card?.addEventListener("pointerenter", show);
+  const kick = () => raf || (raf = requestAnimationFrame(tick));
+  zone.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    px = e.clientX;
+    py = e.clientY;
+    kick();
+  });
+  zone.addEventListener("pointerleave", () => {
+    px = py = null;
+    kick();
+  });
+  // The crowd wave: a pretend pointer sweeps across the word, then the card comes out.
+  setInterval(() => {
+    if (inView && px == null && !wave && !document.hidden && mark.classList.contains("ready")) {
+      wave = performance.now();
+      kick();
+    }
+  }, 6500);
+
+  function tick(now) {
+    raf = 0;
+    const mr = mark.getBoundingClientRect();
+    let cx = px;
+    let near = 0;
+    if (wave) {
+      const p = (now - wave) / 1900;
+      if (p >= 1) {
+        wave = 0;
+        show();
+      } else {
+        cx = mr.left - mr.width * 0.12 + p * mr.width * 1.24;
+        near = 1;
+      }
+    }
+    if (!wave && px != null) {
+      const dy = py < mr.top ? mr.top - py : py > mr.bottom ? py - mr.bottom : 0;
+      near = Math.max(0, 1 - dy / (mr.height * 1.3));
+    }
+    const R = mr.width * (wave ? 0.22 : 0.17);
+    let moving = !!wave;
+    items.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const t = cx == null || !near ? 0 : Math.max(0, 1 - Math.abs(r.left + r.width / 2 - cx) / R) ** 1.4 * near;
+      k[i] += (t - k[i]) * 0.2;
+      if (Math.abs(t - k[i]) > 0.003) moving = true;
+      else k[i] = t;
+      inner[i].style.setProperty("--k", k[i].toFixed(3));
+    });
+    // The pea rolls inside the whistle's chamber (centre 98,50; it can travel 14 units).
+    if (pea && wo) {
+      const wr = wo.getBoundingClientRect();
+      const ccx = wr.left + (wr.width * 98) / 148;
+      const ccy = wr.top + wr.height / 2;
+      const lx = wave ? cx : px;
+      const ly = wave ? ccy : py;
+      let tx = 0;
+      let ty = 0;
+      if (lx != null) {
+        const dx = lx - ccx;
+        const dy = ly - ccy;
+        const d = Math.hypot(dx, dy) || 1;
+        const m = Math.min(1, d / (wr.height * 1.2));
+        tx = 98 + (dx / d) * 14 * m - 103;
+        ty = 50 + (dy / d) * 14 * m - 57;
+      }
+      peaX += (tx - peaX) * 0.22;
+      peaY += (ty - peaY) * 0.22;
+      if (Math.abs(tx - peaX) + Math.abs(ty - peaY) > 0.05) moving = true;
+      pea.style.transform = `translate(${peaX.toFixed(2)}px, ${peaY.toFixed(2)}px)`;
+    }
+    if (moving) kick();
+  }
+})();
+
 // ================= The onchain ledger (home page) =================
 const ago = (t) => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));

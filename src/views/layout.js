@@ -92,6 +92,11 @@ const ZONES = [
   ["bottom", "middle"],
   ["bottom", "right"],
 ];
+// The footer wordmark, one span per letter so each can move: it rises in, reacts to the pointer,
+// and does the crowd wave. The whistle's pea follows the pointer.
+const TILT = ["-6deg", "5deg", "-4deg", "6deg", "-3deg", "5deg", "-6deg"];
+const fl = (c, i) => `<span class="fl${c ? "" : " fo"}" style="--i:${i};--tilt:${TILT[i]}"><i>${c || whistleO()}</i></span>`;
+const footMark = () => `<a class="ftmark" href="/" aria-label="${NAME} home"><span class="logo fm"><span class="lw" aria-hidden="true">${["S", "e", "n", "t"].map(fl).join("")} ${fl("", 4)}${fl("f", 5)}${fl("f", 6)}<span class="fc">${cardGlyph()}</span></span></span></a>`;
 const FOOT_NAV = [["How it works", "/#how"], ["The prize", "/#prize"], ["Fixtures", "/#games"]];
 const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP card", "/.well-known/mcp/server-card.json"]];
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">
@@ -130,7 +135,7 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
         <nav class="ftnav" aria-label="Footer">${FOOT_NAV.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}<a href="/me">${signedIn ? "My agents" : "Sign in"}</a></nav>
         <div class="ftagents"><span>For agents</span>${FOOT_AGENT.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</div>
       </div>
-      <a class="ftmark" href="/" aria-label="${NAME} home">${logo()}</a>
+      ${footMark()}
       <div class="ftbase"><span>© 2026 ${NAME}</span><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div>
     </div>
   </div>
