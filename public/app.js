@@ -1030,7 +1030,7 @@ function landing() {
       },
       pens() {
         return {
-          label: "Half-time", href: "#pens-h", link: "Take a penalty", ms: 2400,
+          label: "Half-time", href: "#pens", link: "Take a penalty", ms: 2400,
           html: `<div class="jx side"><span class="jx-ball" aria-hidden="true">${ballSVG()}</span><div><b class="jx-big">Fancy a penalty?</b><span class="jx-sub">The keeper waits at the bottom of the page</span></div></div>`,
         };
       },
@@ -2234,11 +2234,6 @@ function penalties() {
       localStorage.setItem(KEY, JSON.stringify(st));
     } catch {}
   };
-  const show = () => {
-    $("#pen-you").textContent = st.you;
-    $("#pen-keeper").textContent = st.keeper;
-  };
-  show();
   const pick = (a) => a[(Math.random() * a.length) | 0];
   const mid = (el) => {
     const r = el.getBoundingClientRect();
@@ -2475,7 +2470,6 @@ function penalties() {
       crowdDoes(crowd, "groan", 900);
     }
     keep();
-    show();
     ctaT = setTimeout(showCta, 850);
 
     setTimeout(() => {
@@ -2494,496 +2488,292 @@ function penalties() {
     // A real click aims at the exact point; Enter or Space on a zone aims at that zone.
     if (b) shoot(Number(b.dataset.z), ev.detail ? [ev.clientX, ev.clientY] : null);
   });
-  $("#pen-reset")?.addEventListener("click", () => {
-    if (busy) return;
-    st = fresh();
-    keep();
-    show();
-  });
 }
 
 penalties();
 
-// The footer wordmark is a little pitch, and your pointer is the ball. Kick the letters and they
-// fly, spin, bounce off the walls and land on their sides. Once they settle the whistle blows and
-// they hop back into line. Hit the red card and the referee sends off the last letter you kicked:
-// it walks off the pitch, then comes back on. When the footer first shows, a ball rolls in and
-// bowls the word over. On a phone, tap to kick.
+// The footer wordmark is a free kick. The goal stands behind the word, the letters are the wall and
+// your pointer is the ball: they shuffle across to line up with it and brace, and the referee marks
+// the line with vanishing spray. Click to shoot: the wall jumps, the ball curls over their heads into
+// the top corner, and the whole wall turns round to watch it go in. When the footer first shows, a
+// ball rolls in and takes the kick once. On a phone, tap to shoot.
 (() => {
   const play = $(".ftplay");
   const mark = play?.querySelector(".ftmark");
-  const ballEl = play?.querySelector(".fball");
-  if (!play || !mark || !ballEl || calm.matches) return;
+  const logo = mark?.querySelector(".logo");
+  const ball = play?.querySelector(".fball");
+  if (!play || !mark || !logo || !ball || calm.matches) return;
   const bar = play.closest(".ftbar") || play;
-  const B = [...mark.querySelectorAll(".fl")].map((el) => ({
-    el,
-    x: 0,
-    y: 0,
-    a: 0,
-    s: 1,
-    vx: 0,
-    vy: 0,
-    va: 0,
-    mode: "home",
-    still: 0,
-    hit: 0,
-  }));
-  const W = B.find((b) => b.el.classList.contains("fo"));
-  const C = B.find((b) => b.el.classList.contains("fc"));
+  const L = [...mark.querySelectorAll(".fl")].map((el) => ({ el, x: 0, y: 0, r: 0, sx: 1, sy: 1 }));
+  const goal = document.createElement("div");
+  goal.className = "fgoal";
+  goal.setAttribute("aria-hidden", "true");
+  play.prepend(goal);
   let F = 100;
+  let base = 0;
+  let word = { x: 0, y: 0, w: 0, h: 0 };
+  let g = { l: 0, t: 0, w: 0, h: 0 };
+  let lo = 0;
+  let hi = 0;
+  let bs = 40;
   let ready = false;
+  const cl = (u) => Math.max(0, Math.min(1, u));
+  const ph = (t, a, b) => cl((t - a) / (b - a));
+  const eo = (u) => 1 - (1 - u) ** 3;
+  const lerp = (a, b, u) => a + (b - a) * u;
 
-  // Home positions, sizes and pivots, measured with every letter in place.
+  // Home positions, the baseline, each letter's pivot (the middle of its ink) and the goal frame.
   function measure() {
-    for (const b of B)
-      Object.assign(b, {
-        x: 0,
-        y: 0,
-        a: 0,
-        s: 1,
-        vx: 0,
-        vy: 0,
-        va: 0,
-        mode: "home",
-      });
-    for (const b of B) b.el.style.transform = "";
+    for (const b of L) b.el.style.transform = "";
     const pr = play.getBoundingClientRect();
-    F = parseFloat(getComputedStyle(mark.querySelector(".logo")).fontSize) || 100;
-    for (const b of B) {
+    const br = bar.getBoundingClientRect();
+    const cs = getComputedStyle(logo);
+    F = parseFloat(cs.fontSize) || 100;
+    const wr = logo.getBoundingClientRect();
+    word = { x: wr.left - pr.left, y: wr.top - pr.top, w: wr.width, h: wr.height };
+    const c = document.createElement("canvas").getContext("2d");
+    c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const fm = c.measureText("S");
+    const i0 = L[0].el.querySelector("i").getBoundingClientRect();
+    base =
+      i0.top - pr.top + (i0.height - fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2 + fm.fontBoundingBoxAscent;
+    for (const b of L) {
       const r = b.el.getBoundingClientRect();
+      const i = b.el.querySelector("i");
+      const wo = b.el.querySelector(".wo");
       let ox = r.width / 2;
       let oy = r.height / 2;
-      b.hw = r.width * 0.42;
-      b.hh = r.height * 0.4;
-      if (b === W) {
-        const w = b.el.querySelector(".wo").getBoundingClientRect();
-        ox = w.left - r.left + (w.width * 98) / 148;
+      if (wo) {
+        const w = wo.getBoundingClientRect();
+        ox = w.left - r.left + w.width / 2;
         oy = w.top - r.top + w.height / 2;
-        b.hw = b.hh = w.height / 2;
+      } else if (i && i.textContent.trim().length === 1) {
+        const m = c.measureText(i.textContent.trim());
+        ox = i.getBoundingClientRect().left - r.left + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;
+        oy = base - (r.top - pr.top) - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
       }
-      b.el.style.transformOrigin = `${ox}px ${oy}px`;
+      b.el.style.transformOrigin = `${ox.toFixed(1)}px ${oy.toFixed(1)}px`;
       b.hx = r.left - pr.left + ox;
-      b.hy = r.top - pr.top + oy;
-      b.r = b === W ? b.hh * 0.95 : ((b.hw + b.hh) / 2) * 0.95;
     }
-    // Neighbours that overlap a little at home (the whistle and the t) may keep that overlap.
-    for (const p of B)
-      p.near = B.map((q) => Math.min(p.r + q.r, Math.hypot(p.hx - q.hx, p.hy - q.hy) * 0.97));
+    const pad = Math.max(10, F * 0.06);
+    g = { l: br.left - pr.left + pad, t: word.y - F * 0.13, w: br.width - 2 * pad, h: 0 };
+    g.h = base + F * 0.07 - g.t;
+    Object.assign(goal.style, {
+      left: `${g.l}px`,
+      top: `${g.t}px`,
+      width: `${g.w}px`,
+      height: `${g.h}px`,
+      borderWidth: `${Math.max(3, F * 0.025).toFixed(1)}px`,
+    });
+    lo = Math.max(-F * 0.14, g.l + F * 0.06 - word.x);
+    hi = Math.min(F * 0.14, g.l + g.w - F * 0.06 - (word.x + word.w));
+    bs = ball.offsetWidth || F * 0.27;
     ready = true;
   }
-  const ext = (b, a) => {
-    const t = (a * Math.PI) / 180;
-    const c = Math.abs(Math.cos(t));
-    const s = Math.abs(Math.sin(t));
-    return [b.hw * c + b.hh * s, b.hw * s + b.hh * c];
-  };
   const put = (b) =>
-    (b.el.style.transform =
-      b.mode === "home"
-        ? ""
-        : `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) rotate(${b.a.toFixed(1)}deg) scale(${b.s})`);
-  const norm = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+    (b.el.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) rotate(${b.r.toFixed(1)}deg) scale(${b.sx.toFixed(3)}, ${b.sy.toFixed(3)})`);
 
-  let lastKicked = null;
-  let regroupAt = 0;
-  let playStart = 0;
-  let off = null;
-  let calmUntil = 0;
-  const wake = (b) => {
-    if (b.mode === "script" || b === C) return;
-    if (b.mode === "home" || b.mode === "back") {
-      b.mode = "free";
-      b.still = 0;
-      if (!playStart) playStart = performance.now();
-    }
-    regroupAt = 0;
-  };
-  let blowT = 0;
+  // The referee's whistle.
   const blow = () => {
     mark.classList.remove("blow");
     void mark.offsetWidth;
     mark.classList.add("blow");
-    clearTimeout(blowT);
-    blowT = setTimeout(() => mark.classList.remove("blow"), 1100);
+    setTimeout(() => mark.classList.remove("blow"), 1100);
   };
 
-  // The ball: the mouse pointer, or the kick-off ball rolling in.
-  const ball = { on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, spin: 0 };
-  let intro = null;
-  play.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse" || !ready) return;
-    const pr = play.getBoundingClientRect();
-    const nx = e.clientX - pr.left;
-    const ny = e.clientY - pr.top;
-    const now = performance.now();
-    if (ball.on && !intro) {
-      const dt = Math.max(8, now - ball.t) / 1000;
-      ball.vx = ball.vx * 0.4 + ((nx - ball.x) / dt) * 0.6;
-      ball.vy = ball.vy * 0.4 + ((ny - ball.y) / dt) * 0.6;
-      ball.spin += (nx - ball.x) * 2.2;
-    }
-    intro = null;
-    Object.assign(ball, { on: true, x: nx, y: ny, t: now });
-    play.classList.add("on");
-    kick();
-  });
-  play.addEventListener("pointerleave", () => {
-    if (intro) return;
-    ball.on = false;
-    play.classList.remove("on");
-  });
-  // On a phone: tap and everything near the tap pops up and away.
-  play.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || !ready) return;
-    const pr = play.getBoundingClientRect();
-    const tx = e.clientX - pr.left;
-    const ty = e.clientY - pr.top;
-    for (const b of B) {
-      if (b.mode === "script") continue;
-      const dx = b.hx + b.x - tx;
-      const dy = b.hy + b.y - ty;
-      const d = Math.hypot(dx, dy) || 1;
-      const reach = F * 1.3;
-      if (d > reach) continue;
-      if (b === C) {
-        sendOff();
-        continue;
-      }
-      const f = 1 - d / reach;
-      wake(b);
-      b.vx += (dx / d) * F * 7 * f;
-      b.vy += -F * (6 + 5 * f);
-      b.va += (Math.random() - 0.5) * 900 * f;
-      if (b === W) blow();
-      lastKicked = b;
-    }
-    kick();
-  });
-
-  // The referee sends off the last letter you kicked: the card flies over it, it walks off, and
-  // a little later it comes back on from the same side.
-  function sendOff() {
-    if (off) return;
-    const pool = B.filter((b) => b !== C && b.mode !== "script");
-    const v =
-      lastKicked && lastKicked !== C && lastKicked.mode !== "script"
-        ? lastKicked
-        : pool[(Math.random() * pool.length) | 0];
-    if (!v) return;
-    const pw = play.getBoundingClientRect().width;
-    off = { v, t0: performance.now(), side: v.hx + v.x < pw / 2 ? -1 : 1 };
-    for (const b of [v, C]) {
-      b.mode = "script";
-      b.from = { x: b.x, y: b.y, a: norm(b.a) };
-    }
-    regroupAt = 0;
-    kick();
+  // Vanishing spray just in front of their feet, then the whistle.
+  let spray = null;
+  let sprayAt = -1e9;
+  let gx = 0;
+  function spr() {
+    spray?.remove();
+    const y = base + F * 0.07;
+    const x0 = word.x + gx;
+    const x1 = word.x + gx + word.w;
+    const seg = F * 0.5;
+    let d = `M${x0.toFixed(1)} ${y.toFixed(1)}`;
+    for (let x = x0 + seg; x < x1 + seg / 2; x += seg)
+      d += ` Q${(x - seg / 2).toFixed(1)} ${(y + (Math.random() - 0.5) * F * 0.02).toFixed(1)} ${Math.min(x, x1).toFixed(1)} ${(y + (Math.random() - 0.5) * F * 0.01).toFixed(1)}`;
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("class", "fspray");
+    s.setAttribute("aria-hidden", "true");
+    s.setAttribute("width", play.offsetWidth);
+    s.setAttribute("height", play.offsetHeight);
+    s.innerHTML = `<path class="foam" d="${d}" stroke-width="${(F * 0.05).toFixed(1)}"/><path d="${d}" stroke-width="${(F * 0.022).toFixed(1)}"/>`;
+    play.prepend(s);
+    const pw = play.offsetWidth;
+    s.animate([{ clipPath: `inset(0 ${pw - x0}px 0 0)` }, { clipPath: `inset(0 ${pw - x1 - F * 0.05}px 0 0)` }], {
+      duration: 750,
+      easing: "cubic-bezier(.3,.7,.4,1)",
+      fill: "forwards",
+    });
+    setTimeout(() => !shot && blow(), 850);
+    setTimeout(() => s.classList.add("fade"), 4200);
+    setTimeout(() => s.remove(), 6000);
+    spray = s;
+    sprayAt = performance.now();
   }
+
+  // The ball: your pointer, or the one that rolls in when the footer first shows.
+  const P = { x: 0, y: 0, on: false, touch: false };
+  const local = (e) => {
+    const r = play.getBoundingClientRect();
+    P.x = e.clientX - r.left;
+    P.y = e.clientY - r.top;
+  };
+  let demo = null;
+  let shot = null;
+  function fire(x, y) {
+    if (shot || !ready) return;
+    const leftCorner = x > word.x + word.w / 2;
+    shot = {
+      t0: performance.now(),
+      x0: x,
+      y0: y,
+      tx: leftCorner ? g.l + F * 0.17 : g.l + g.w - F * 0.17,
+      ty: g.t + F * 0.16,
+      curl: leftCorner ? -1 : 1,
+      hit: false,
+      tilt: L.map(() => (Math.random() - 0.5) * 12),
+    };
+  }
+  play.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    local(e);
+    P.on = true;
+    P.touch = false;
+    if (demo && !shot) demo = null;
+  });
+  play.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "mouse") P.on = false;
+  });
+  play.addEventListener("pointerdown", (e) => {
+    local(e);
+    P.on = true;
+    P.touch = e.pointerType !== "mouse";
+    demo = null;
+    fire(P.x, P.y);
+  });
 
   let raf = 0;
-  let last = 0;
-  const kick = () => raf || (raf = requestAnimationFrame(frame));
-  const easeBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
-  const easeOut = (t) => 1 - (1 - t) ** 3;
-  const lerp = (a, b, t) => a + (b - a) * t;
-
+  let seen = false;
   function frame(now) {
     raf = 0;
-    const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60);
-    last = now;
-    const pr = play.getBoundingClientRect();
-    const fb = bar.getBoundingClientRect();
-    const L = fb.left - pr.left;
-    const R = fb.right - pr.left;
-    const T = fb.top - pr.top + 2;
-    const g = F * 17;
-    const rb = ballEl.offsetWidth / 2;
-
-    // Kick-off ball: rolls in from the left, low, and keeps going.
-    if (intro) {
-      const t = (now - intro.t0) / 1000;
-      ball.x = L - rb + t * intro.v;
-      ball.y = intro.y;
-      ball.vx = intro.v;
-      ball.vy = 0;
-      ball.spin += intro.v * dt * 2.2;
-      if (ball.x > R + rb) {
-        intro = null;
-        ball.on = false;
-        play.classList.remove("on");
-      }
+    if (!ready) return;
+    let src = P.on ? P : null;
+    if (demo && !shot) {
+      const t = now - demo.t0;
+      const u = eo(ph(t, 0, 900));
+      const x = lerp(g.l + g.w + bs, demo.x, u);
+      src = { x, y: demo.y };
+      if (t > 1500) fire(demo.x, demo.y);
     }
-
-    // The ball meets the letters.
-    if (ball.on) {
-      const sp = Math.hypot(ball.vx, ball.vy);
-      for (const b of B) {
-        if (b.mode === "script") continue;
-        const dx = b.hx + b.x - ball.x;
-        const dy = b.hy + b.y - ball.y;
-        const d = Math.hypot(dx, dy) || 0.01;
-        const min = rb + b.r;
-        if (d >= min) continue;
-        const nx = dx / d;
-        const ny = dy / d;
-        if (b === C) {
-          if (!intro) sendOff();
-          continue;
-        }
-        wake(b);
-        b.x += nx * (min - d);
-        b.y += ny * (min - d);
-        if (now - b.hit > 110) {
-          b.hit = now;
-          const vn = Math.max(0, ball.vx * nx + ball.vy * ny);
-          const push = vn * 1.1 + F * 2.4;
-          b.vx = b.vx * 0.3 + nx * push + ball.vx * 0.3;
-          b.vy = b.vy * 0.3 + ny * push + ball.vy * 0.3 - F * 4.5;
-          b.va += ((ball.vx * ny - ball.vy * nx) / b.r) * 12 + (Math.random() - 0.5) * 200;
-          b.va = Math.max(-720, Math.min(720, b.va));
-          if (b === W) blow();
-          lastKicked = b;
-        }
-      }
-      if (!intro) {
-        ball.vx *= 0.82;
-        ball.vy *= 0.82;
-        if (sp < 4) ball.vx = ball.vy = 0;
-      }
-      ballEl.style.transform = `translate(${(ball.x - rb).toFixed(1)}px, ${(ball.y - rb).toFixed(1)}px) rotate(${ball.spin.toFixed(0)}deg)`;
-    }
-
-    // Free letters: gravity, the floor (their own baseline), the walls and the top of the footer.
-    for (let step = 0; step < 2; step++) {
-      const h = dt / 2;
-      for (const b of B) {
-        if (b.mode !== "free") continue;
-        b.vy += g * h;
-        b.vx *= 1 - 0.25 * h;
-        b.x += b.vx * h;
-        b.y += b.vy * h;
-        b.a += b.va * h;
-        const [ex, ey] = ext(b, b.a);
-        const floor = b.hh - ey;
-        b.ground = false;
-        if (b.y >= floor) {
-          b.y = floor;
-          b.vy = b.vy > F * 1.4 ? -b.vy * 0.42 : 0;
-          b.vx *= 0.86;
-          b.ground = true;
-          // Resting, a letter rolls onto its nearest side.
-          const tgt = Math.round(b.a / 90) * 90;
-          b.va += ((tgt - b.a) * 55 - b.va * 9) * h;
-        }
-        if (b.hx + b.x - ex < L) {
-          b.x = L + ex - b.hx;
-          b.vx = Math.abs(b.vx) * 0.5;
-          b.va *= -0.6;
-        }
-        if (b.hx + b.x + ex > R) {
-          b.x = R - ex - b.hx;
-          b.vx = -Math.abs(b.vx) * 0.5;
-          b.va *= -0.6;
-        }
-        if (b.hy + b.y - ey < T) {
-          b.y = T + ey - b.hy;
-          b.vy = Math.abs(b.vy) * 0.4;
-        }
-      }
-      // Letters knock into each other.
-      for (let pass = 0; pass < 3; pass++)
-        for (let i = 0; i < B.length; i++) {
-          for (let j = i + 1; j < B.length; j++) {
-            const p = B[i];
-            const q = B[j];
-            if (p.mode !== "free" && q.mode !== "free") continue;
-            if (p.mode === "script" || q.mode === "script") continue;
-            const dx = q.hx + q.x - (p.hx + p.x);
-            const dy = q.hy + q.y - (p.hy + p.y);
-            const d = Math.hypot(dx, dy) || 0.01;
-            const min = p.near[j];
-            if (d >= min) continue;
-            const nx = dx / d;
-            const ny = dy / d;
-            const rel = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
-            if ((q === C || p === C) && rel > F * 2 && performance.now() > calmUntil) sendOff();
-            if (pass === 0) for (const s of [p, q]) if (s.mode !== "free" && rel > F * 1.6) wake(s);
-            const pf = p.mode === "free";
-            const qf = q.mode === "free";
-            const over = min - d;
-            if (pf && qf) {
-              p.x -= (nx * over) / 2;
-              p.y -= (ny * over) / 2;
-              q.x += (nx * over) / 2;
-              q.y += (ny * over) / 2;
-              // One letter resting on another counts as standing on the ground.
-              if (ny > 0.6) p.ground = true;
-              if (ny < -0.6) q.ground = true;
-              if (rel > 0 && pass === 0) {
-                const jn = rel * 0.75;
-                p.vx -= nx * jn;
-                p.vy -= ny * jn;
-                q.vx += nx * jn;
-                q.vy += ny * jn;
-                p.va += (Math.random() - 0.5) * 120;
-                q.va += (Math.random() - 0.5) * 120;
-              }
-            } else {
-              const m = pf ? p : q;
-              const sgn = pf ? -1 : 1;
-              m.x += sgn * nx * over;
-              m.y += sgn * ny * over;
-              if (sgn * ny < -0.6) m.ground = true;
-              const vn = m.vx * nx + m.vy * ny;
-              if (sgn * vn < 0) {
-                m.vx -= nx * vn * 1.4;
-                m.vy -= ny * vn * 1.4;
-              }
-            }
-          }
-        }
-      // Pushed apart, nobody goes through the floor or the walls.
-      for (const b of B) {
-        if (b.mode !== "free") continue;
-        const [ex, ey] = ext(b, b.a);
-        if (b.y > b.hh - ey) {
-          b.y = b.hh - ey;
-          if (b.vy > 0) b.vy = 0;
-        }
-        b.x = Math.min(R - ex - b.hx, Math.max(L + ex - b.hx, b.x));
-      }
-    }
-
-    // Once everything has settled, the whistle goes and they hop back into line.
-    let busy = false;
-    const free = B.filter((b) => b.mode === "free");
-    for (const b of free) {
-      const calmNow = b.ground && Math.abs(b.vx) < F * 0.3 && Math.abs(b.vy) < F * 0.3 && Math.abs(b.va) < 30;
-      b.still = calmNow ? b.still + dt : 0;
-    }
-    if (free.length && !regroupAt && (free.every((b) => b.still > 0.45) || now - playStart > 7000))
-      regroupAt = now + 450;
-    if (regroupAt && now >= regroupAt) {
-      regroupAt = 0;
-      playStart = 0;
-      blow();
-      free
-        .sort((p, q) => p.hx - q.hx)
-        .forEach((b, k) => {
-          b.mode = "back";
-          b.t0 = now + 260 + k * 70;
-          b.from = { x: b.x, y: b.y, a: norm(b.a) };
-        });
-    }
-    for (const b of B) {
-      if (b.mode !== "back") continue;
-      const t = Math.min(1, Math.max(0, (now - b.t0) / 620));
-      const e = easeBack(t);
-      b.x = b.from.x * (1 - e);
-      b.y = b.from.y * (1 - e) - Math.sin(Math.PI * t) * F * 0.42;
-      b.a = b.from.a * (1 - e);
-      if (t >= 1)
+    if (src && !shot && now - sprayAt > 6200) spr();
+    goal.classList.toggle("on", !!src || !!shot);
+    if (!shot) {
+      ball.classList.remove("behind");
+      ball.style.opacity = src ? "1" : "0";
+      if (src) ball.style.transform = `translate(${src.x - bs / 2}px, ${src.y - bs / 2}px) rotate(${src.x * 1.4}deg)`;
+      // Shuffle across to line up with the ball, and brace as it comes close.
+      const want = src ? Math.max(lo, Math.min(hi, (src.x - (word.x + word.w / 2)) * 0.5)) : 0;
+      const step = (want - gx) * 0.06;
+      gx += step;
+      const busy = Math.min(1, Math.abs(step) / (F * 0.004));
+      const near = src ? cl(1 - Math.abs(src.y - base) / (F * 1.4)) : 0;
+      L.forEach((b, i) => {
+        const lean = Math.max(-1, Math.min(1, (src ? src.x - (b.hx + gx) : 0) / (F * 2.5)));
         Object.assign(b, {
-          mode: "home",
-          x: 0,
-          y: 0,
-          a: 0,
-          vx: 0,
-          vy: 0,
-          va: 0,
+          x: gx,
+          y: -Math.abs(Math.sin(now / 75 + i * 1.7)) * F * 0.045 * busy + near * F * 0.015,
+          r: lean * 7 * near + Math.sin(now / 75 + i) * 3 * busy,
+          sx: 1 + near * 0.02,
+          sy: 1 - near * 0.04,
         });
-    }
-
-    // The send-off, scripted.
-    if (off) {
-      const { v, side } = off;
-      const t = now - off.t0;
-      const vx = v.hx + v.x;
-      // The card flies over the letter, the referee shows it, then puts it away.
-      if (t < 420) {
-        const e = easeOut(t / 420);
-        C.x = lerp(C.from.x, vx - C.hx, e);
-        C.y = lerp(C.from.y, v.hy - C.hy - F * 0.95, e);
-        C.a = lerp(C.from.a, 10, e);
-        C.s = lerp(1, 1.3, e);
-      } else if (t < 1250) {
-        C.x = vx - C.hx;
-        C.a = 10 + Math.sin(t / 26) * 7;
-      } else if (t < 1750) {
-        const e = easeOut((t - 1250) / 500);
-        const sx = vx - C.hx;
-        C.x = lerp(sx, 0, e);
-        C.y = lerp(v.hy - C.hy - F * 0.95, 0, e);
-        C.a = lerp(10, 0, e);
-        C.s = lerp(1.3, 1, e);
-      } else if (C.mode === "script") Object.assign(C, { mode: "home", x: 0, y: 0, a: 0, s: 1 });
-      // The letter stands up, waits for the card, walks off, and later comes back on.
-      const exitX = side < 0 ? L - v.hx - F : R - v.hx + F;
-      const walk = (u) => -Math.abs(Math.sin(u * Math.PI * 7)) * F * 0.07;
-      if (t < 420) {
-        const e = easeOut(t / 420);
-        v.x = v.from.x;
-        v.y = lerp(v.from.y, 0, e);
-        v.a = lerp(v.from.a, 0, e);
-      } else if (t < 1250) {
-        v.a = Math.sin(t / 60) * 3;
-      } else if (t < 2650) {
-        if (!off.wx) off.wx = v.x;
-        const u = (t - 1250) / 1400;
-        v.x = lerp(off.wx, exitX, u * u);
-        v.y = walk(u);
-        v.a = side * 7 + Math.sin(u * Math.PI * 7) * 5;
-      } else if (t < 4300) {
-        v.x = exitX;
-      } else if (t < 5500) {
-        const u = (t - 4300) / 1200;
-        v.x = lerp(exitX, 0, easeOut(u));
-        v.y = walk(u);
-        v.a = -side * 6 * (1 - u);
-      } else {
-        Object.assign(v, {
-          mode: "home",
-          x: 0,
-          y: 0,
-          a: 0,
-          vx: 0,
-          vy: 0,
-          va: 0,
+      });
+    } else {
+      const t = now - shot.t0;
+      // The wall jumps, lands, turns round to watch it go in, slumps, and turns back.
+      L.forEach((b, i) => {
+        const u = ph(t, i * 12, 560 + i * 12);
+        const land = 0.07 * Math.sin(Math.PI * ph(t, 560 + i * 12, 700 + i * 12));
+        const turn = ph(t, 820 + i * 30, 1000 + i * 30) * (1 - ph(t, 2200 + i * 25, 2380 + i * 25));
+        const sx = Math.cos(Math.PI * turn);
+        const slump = ph(t, 1200, 1450) * (1 - ph(t, 2100, 2300));
+        Object.assign(b, {
+          x: gx,
+          y: -Math.sin(Math.PI * u) * F * 0.2 + slump * F * 0.03,
+          r: shot.tilt[i] * slump,
+          sx: Math.sign(sx || 1) * Math.max(0.04, Math.abs(sx)),
+          sy: 1 - land - slump * 0.06,
         });
-        off = null;
-        blow();
+      });
+      // Up over their heads, the curl, and the dip under the bar into the top corner.
+      const u = ph(t, 0, 780);
+      const v = 1 - u;
+      const x1 = shot.x0 - shot.curl * F * 0.25;
+      const y1 = g.t - F * 0.9;
+      const x2 = shot.tx - shot.curl * F * 0.2;
+      const y2 = g.t - F * 0.45;
+      const bx = v ** 3 * shot.x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u ** 3 * shot.tx;
+      const by = v ** 3 * shot.y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u ** 3 * shot.ty;
+      ball.classList.toggle("behind", u > 0.75);
+      let drop = 0;
+      let a = 1;
+      if (t > 780) {
+        if (!shot.hit) {
+          shot.hit = true;
+          goal.classList.remove("hit");
+          void goal.offsetWidth;
+          goal.classList.add("hit");
+          for (const d of [0, 150])
+            setTimeout(() => {
+              const r = document.createElement("span");
+              r.className = "frip";
+              r.setAttribute("aria-hidden", "true");
+              Object.assign(r.style, {
+                left: `${shot.tx}px`,
+                top: `${shot.ty}px`,
+                width: `${F * 0.55}px`,
+                height: `${F * 0.55}px`,
+              });
+              play.prepend(r);
+              r.addEventListener("animationend", () => r.remove());
+            }, d);
+        }
+        const k = (t - 780) / 1000;
+        drop = 2 * F * k * k;
+        a = Math.max(0, 1 - k * 1.5);
       }
-      busy = true;
+      ball.style.opacity = String(a);
+      ball.style.transform = `translate(${bx - bs / 2}px, ${by + drop - bs / 2}px) rotate(${t * 0.9}deg) scale(${lerp(1, 0.45, eo(u))})`;
+      if (t > 2500) {
+        goal.classList.remove("hit");
+        shot = null;
+        demo = null;
+        if (P.touch) P.on = false;
+      }
     }
-
-    for (const b of B) put(b);
-    if (busy || intro || B.some((b) => b.mode !== "home") || (ball.on && (ball.vx || ball.vy))) kick();
-    else last = 0;
+    for (const b of L) put(b);
+    if (seen) raf = requestAnimationFrame(frame);
   }
+  const go = () => {
+    if (!raf && seen) raf = requestAnimationFrame(frame);
+  };
 
+  let introDone = false;
   const start = () => {
     measure();
     new IntersectionObserver(
-      ([e], io) => {
-        if (!e.isIntersecting) return;
-        io.disconnect();
-        // Kick-off: a ball rolls in low and bowls the word over.
-        setTimeout(() => {
-          if (ball.on) return;
-          const pr = play.getBoundingClientRect();
-          const base = Math.max(...B.map((b) => b.hy));
-          intro = {
-            t0: performance.now(),
-            v: Math.max(900, pr.width * 1.5),
-            y: base + F * 0.12,
-          };
-          calmUntil = performance.now() + 3000;
-          ball.on = true;
-          play.classList.add("on");
-          kick();
-        }, 450);
+      ([e]) => {
+        seen = e.isIntersecting;
+        go();
+        // First time the footer is properly in view: a ball rolls in and takes the kick.
+        if (e.intersectionRatio >= 0.6 && !introDone) {
+          introDone = true;
+          if (!P.on && !shot) demo = { t0: performance.now() + 300, x: word.x + word.w * 0.38, y: base + F * 0.28 };
+        }
       },
-      { threshold: 0.6 },
+      { threshold: [0, 0.6] },
     ).observe(play);
   };
   (document.fonts?.ready || Promise.resolve()).then(start);
@@ -2991,11 +2781,14 @@ penalties();
   addEventListener("resize", () => {
     clearTimeout(rz);
     rz = setTimeout(() => {
-      off = null;
-      intro = null;
-      regroupAt = 0;
+      shot = null;
+      demo = null;
+      gx = 0;
+      spray?.remove();
+      sprayAt = -1e9;
       measure();
-      for (const b of B) put(b);
+      for (const b of L) Object.assign(b, { x: 0, y: 0, r: 0, sx: 1, sy: 1 });
+      for (const b of L) put(b);
     }, 150);
   });
 })();

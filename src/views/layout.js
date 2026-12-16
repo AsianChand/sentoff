@@ -92,7 +92,7 @@ const ZONES = [
   ["bottom", "middle"],
   ["bottom", "right"],
 ];
-// The footer wordmark is a little pitch: one span per letter so each can be kicked about.
+// The footer wordmark is a free kick: one span per letter, so each one is a player in the wall.
 const BLOW = `<svg class="fblow" viewBox="0 0 40 40" aria-hidden="true"><path d="M30 10L9 3M30 19H5M30 28L9 36" fill="none" stroke="#dff046" stroke-width="4.5" stroke-linecap="round"/></svg>`;
 const fl = (c, i) => `<span class="fl${c ? "" : " fo"}" data-i="${i}"><i>${c || whistleO()}</i>${c ? "" : BLOW}</span>`;
 const footMark = () => `<div class="ftplay" role="img" aria-label="${NAME}"><div class="ftmark"><span class="logo fm"><span class="lw" aria-hidden="true">${["S", "e", "n", "t"].map(fl).join("")} ${fl("", 4)}${fl("f", 5)}${fl("f", 6)}<span class="fl fc" data-i="7">${cardGlyph()}</span></span></span></div><span class="fball" aria-hidden="true">${ballSVG()}</span></div>`;
@@ -101,11 +101,7 @@ const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP 
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">
   <div class="stands" aria-hidden="true"><div class="crowd" id="crowd"></div></div>
   ${pens ? `<div class="ftpitch">
-    <section class="pens wrap" aria-labelledby="pens-h">
-      <div class="penhead">
-        <div class="pentitle"><h2 id="pens-h">Penalties</h2><p id="pen-sub">Pick a corner. The keeper learns where you shoot.</p></div>
-        <div class="ledrow"><div class="led" id="pen-score" aria-live="polite"><span>You</span><b id="pen-you">0</b><i>–</i><b id="pen-keeper">0</b><span>Keeper</span></div><button type="button" class="restart" id="pen-reset">Restart</button></div>
-      </div>
+    <section class="pens wrap" id="pens" aria-label="Penalties">
       <div class="goalwrap">
         <div class="goal" id="goal">
           <div class="gnet" id="net" aria-hidden="true"></div>
