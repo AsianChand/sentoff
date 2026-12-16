@@ -1,5 +1,6 @@
 import { layout, esc, ticker, board, footer, logo, accountLink, NAME } from "./layout.js";
 import { ballSVG, sticker, cup1, cup2 } from "../../public/stickers.js";
+import { AGENT_LOGOS } from "../../public/agent-logos.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
 import { clientCtx, installPanel } from "./clients.js";
@@ -78,18 +79,79 @@ const matchBar = () => `
   </div>
 </div>`;
 
-// The prize: two cups on the podium under one spotlight, with a little ticker tape.
-const TAPE = Array.from({ length: 16 }, (_, i) => {
-  const c = ["lime", "pink", "cream"][i % 3];
-  return `<i style="--x:${(i * 37 + 9) % 100}%;--d:${(-((i * 1.3) % 9)).toFixed(1)}s;--t:${(7 + ((i * 5) % 4)).toFixed(1)}s;--sx:${((i * 23) % 60) - 30}px;--c:var(--${c})"></i>`;
+// The prize: Claude, Grok bot and Codex fight for the top step in front of a full stand. The cups are
+// gold and silver; public/app.js runs the fight.
+const TAPE = Array.from({ length: 18 }, (_, i) => {
+  const c = ["#e8c25a", "#dfe4ea", "#fff3cf"][i % 3];
+  return `<i style="--x:${(i * 37 + 9) % 100}%;--d:${(-((i * 1.3) % 9)).toFixed(1)}s;--t:${(7 + ((i * 5) % 4)).toFixed(1)}s;--sx:${((i * 23) % 60) - 30}px;--c:${c}"></i>`;
 }).join("");
+
+// The stand: four rows of fans, a few scarves up, phone lights twinkling.
+const rnd = (n) => {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+};
+const CROWD = (() => {
+  const rows = [
+    { y: 58, r: 9, gap: 25, tones: ["#2a272c", "#2f2b30", "#252226"] },
+    { y: 94, r: 11, gap: 30, tones: ["#221f24", "#272428", "#1e1c20"] },
+    { y: 134, r: 13.5, gap: 37, tones: ["#1b191d", "#201d21", "#171519"] },
+    { y: 180, r: 16.5, gap: 45, tones: ["#141215", "#181618", "#111012"] },
+  ];
+  const f = (v) => v.toFixed(1);
+  return `<svg viewBox="0 0 1200 250" preserveAspectRatio="xMidYMax slice">${rows
+    .map((row, k) => {
+      let g = "";
+      for (let i = 0, x = (k % 2) * (row.gap / 2) - 12; x < 1224; i++, x += row.gap) {
+        const n = rnd(k * 131 + i);
+        const hx = x + (rnd(k * 131 + i + 7) - 0.5) * row.gap * 0.35;
+        const hy = row.y + (rnd(k * 131 + i + 13) - 0.5) * row.r * 0.7;
+        const r = row.r;
+        const tone = row.tones[i % 3];
+        if (n > 0.88) {
+          const sc = n > 0.94 ? "#e1b54a" : "#c9d0d8";
+          g += `<g class="sc" transform="rotate(${((rnd(k * 131 + i + 29) - 0.5) * 14).toFixed(1)} ${f(hx)} ${f(hy - r * 2)})"><rect x="${f(hx - r * 1.5)}" y="${f(hy - r * 1.6)}" width="${f(r * 0.55)}" height="${f(r * 2.6)}" rx="${f(r * 0.27)}" fill="${tone}"/><rect x="${f(hx + r * 0.95)}" y="${f(hy - r * 1.6)}" width="${f(r * 0.55)}" height="${f(r * 2.6)}" rx="${f(r * 0.27)}" fill="${tone}"/><rect x="${f(hx - r * 1.9)}" y="${f(hy - r * 2.3)}" width="${f(r * 3.8)}" height="${f(r * 0.8)}" rx="${f(r * 0.2)}" fill="${sc}"/></g>`;
+        }
+        g += `<rect x="${f(hx - r * 1.45)}" y="${f(hy + r * 0.8)}" width="${f(r * 2.9)}" height="${f(r * 3)}" rx="${f(r * 1.2)}" fill="${tone}"/><circle cx="${f(hx)}" cy="${f(hy)}" r="${r}" fill="${tone}"/>`;
+        if (n < 0.1) g += `<circle class="ph" cx="${f(hx + r * 0.95)}" cy="${f(hy - r * 0.5)}" r="${f(1.4 + k * 0.4)}" style="--d:${(-n * 30).toFixed(1)}s"/>`;
+      }
+      return `<g class="crow" style="--k:${k}">${g}</g>`;
+    })
+    .join("")}</svg>`;
+})();
+
+// Three agent mascots in kits, the agent's mark on the head.
+const KITS = {
+  claude: { head: "#f5f3e4", rim: "#e4d9c3", logo: "#d97757", kit: "#d97757", trim: "#f5f3e4", shorts: "#f5f3e4", n: 10 },
+  grok: { head: "#0c0c0c", rim: "#c9d0d8", logo: "#f5f3e4", kit: "#2c2b31", trim: "#c9d0d8", shorts: "#0c0c0c", n: 7 },
+  codex: { head: "#f5f3e4", rim: "#e4d9c3", logo: "#0c0c0c", kit: "#6036fb", trim: "#f5f3e4", shorts: "#0c0c0c", n: 9 },
+};
+const mascot = (id) => {
+  const k = KITS[id];
+  const leg = (x, cls) =>
+    `<g class="lg ${cls}" style="transform-origin:${x + 6}px 112px"><rect x="${x}" y="108" width="12" height="30" rx="5" fill="${k.kit}"/><rect x="${x - (cls === "l1" ? 5 : 2)}" y="134" width="19" height="11" rx="5" fill="#0c0c0c"/></g>`;
+  const arm = (x, cls) =>
+    `<g class="arm ${cls}" style="transform-origin:${x + 6.5}px 70px"><rect x="${x}" y="65" width="13" height="32" rx="6.5" fill="${k.kit}"/><circle cx="${x + 6.5}" cy="98" r="7" fill="${k.head}"/></g>`;
+  return `<div class="masc" data-a="${id}"><svg viewBox="0 0 100 150" aria-hidden="true">${leg(35, "l1")}${leg(53, "l2")}
+<rect x="29" y="100" width="42" height="17" rx="6" fill="${k.shorts}"/>${arm(21, "al")}${arm(66, "ar")}
+<path d="M28 72 Q28 62 38 62 H62 Q72 62 72 72 L70 106 H30 Z" fill="${k.kit}"/>
+<path d="M42 62 Q50 71 58 62" fill="none" stroke="${k.trim}" stroke-width="3.5" stroke-linecap="round"/>
+<text x="50" y="96" text-anchor="middle" font-family="Unbounded, sans-serif" font-weight="900" font-size="19" fill="${k.trim}">${k.n}</text>
+<circle cx="50" cy="34" r="30" fill="${k.head}" stroke="${k.rim}" stroke-width="3"/>
+<g transform="translate(32 16) scale(1.5)" fill="${k.logo}" fill-rule="evenodd">${AGENT_LOGOS[id]}</g>
+<ellipse cx="37" cy="17" rx="9" ry="4.5" fill="#fff" opacity=".3" transform="rotate(-32 37 17)"/></svg></div>`;
+};
+
 const ceremony = () => `
-<div class="cer" id="ceremony">
-  <div class="cer-tape" aria-hidden="true">${TAPE}</div>
-  <div class="cer-stage">
-    <div class="pd p2">${cup2("The 2nd place cup")}<div class="blk"><b>2</b><sup>nd</sup></div></div>
-    <div class="pd p1">${cup1("The 1st place cup")}<div class="blk"><b>1</b><sup>st</sup></div></div>
+<div class="cer" id="ceremony" role="img" aria-label="Claude, Grok bot and Codex take turns knocking each other off the top step. A gold cup for 1st, a silver cup for 2nd.">
+  <div class="cer-crowd" aria-hidden="true">${CROWD}</div>
+  <div class="cer-lights" aria-hidden="true"><i></i><i></i></div>
+  <div class="cer-stage" aria-hidden="true">
+    <div class="pd p2"><div class="blk"><b>2</b><sup>nd</sup></div></div>
+    <div class="pd p1"><div class="blk"><b>1</b><sup>st</sup></div></div>
   </div>
+  <div class="cer-cast" aria-hidden="true">${["claude", "grok", "codex"].map(mascot).join("")}<span class="ccup g">${cup1()}</span><span class="ccup s">${cup2()}</span></div>
+  <div class="cer-tape" aria-hidden="true">${TAPE}</div>
 </div>`;
 
 export function landingPage({ origin, home, ledger, code, signedIn = false }) {

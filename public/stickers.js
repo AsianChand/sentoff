@@ -185,8 +185,16 @@ export const DECOR = [
   { shape: "wavy", fill: "lime", mark: "tactics", ink: "coal" },
 ];
 
-// A trophy, drawn: the 1st-place cup has big ears, the 2nd-place cup is a classic. Ribbons hang off the handles.
-export function cupSVG({ fill = C.lime, shade = "#b9c834", big = true, ribbons = null, label = "" } = {}) {
+// A trophy, drawn in polished metal: the 1st-place cup is gold with big ears, the 2nd-place cup is a
+// silver classic. Ribbons hang off the handles.
+const METAL = {
+  gold: { stops: ["#8f6313", "#ffeaa6", "#e8b948", "#a8781f", "#dcae46"], shade: "#9a6d1a", star: "#6b4a0e" },
+  silver: { stops: ["#6f7780", "#ffffff", "#cdd3da", "#8a929b", "#c3c9d0"], shade: "#7c848d", star: "#4d545c" },
+};
+let cupN = 0;
+export function cupSVG({ metal = "gold", big = true, ribbons = null, label = "" } = {}) {
+  const m = METAL[metal];
+  const id = `cup-${metal}-${++cupN}`;
   const a11y = label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`;
   const ears = big
     ? `<path d="M50 62 C14 52 4 92 22 116 C34 132 52 138 64 136" /><path d="M150 62 C186 52 196 92 178 116 C166 132 148 138 136 136" />`
@@ -194,17 +202,19 @@ export function cupSVG({ fill = C.lime, shade = "#b9c834", big = true, ribbons =
   const rib = ribbons
     ? `<path d="M30 118 C22 140 22 166 30 190 L40 178 L49 188 C42 164 42 142 48 122 Z" fill="${ribbons[0]}"/><path d="M170 118 C178 140 178 166 170 190 L160 178 L151 188 C158 164 158 142 152 122 Z" fill="${ribbons[1]}"/>`
     : "";
-  return `<svg class="cup" viewBox="0 0 200 250" ${a11y}>
-  <g fill="none" stroke="${fill}" stroke-width="13" stroke-linecap="round">${ears}</g>${rib}
-  <path d="M42 40 H158 C158 116 138 158 100 166 C62 158 42 116 42 40 Z" fill="${fill}"/>
-  <path d="M60 52 C60 104 70 136 92 150" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="9" stroke-linecap="round"/>
-  <rect x="34" y="30" width="132" height="18" rx="9" fill="${shade}"/>
-  <path d="M100 76 L107 92 L124 93 L111 104 L115 121 L100 112 L85 121 L89 104 L76 93 L93 92 Z" fill="${C.night}" opacity=".85"/>
-  <rect x="90" y="164" width="20" height="30" fill="${shade}"/>
-  <ellipse cx="100" cy="180" rx="17" ry="7" fill="${fill}"/>
-  <path d="M64 194 H136 L146 224 H54 Z" fill="${fill}"/>
-  <rect x="46" y="222" width="108" height="20" rx="5" fill="${C.coal}" stroke="${shade}" stroke-width="3"/>
+  const stops = m.stops.map((c, i) => `<stop offset="${[0, 0.24, 0.48, 0.78, 1][i]}" stop-color="${c}"/>`).join("");
+  return `<svg class="cup ${metal}" viewBox="0 0 200 250" ${a11y}>
+  <defs><linearGradient id="${id}" x1="0" x2="1" y1="0" y2="0">${stops}</linearGradient></defs>
+  <g fill="none" stroke="url(#${id})" stroke-width="13" stroke-linecap="round">${ears}</g>${rib}
+  <path d="M42 40 H158 C158 116 138 158 100 166 C62 158 42 116 42 40 Z" fill="url(#${id})"/>
+  <path d="M62 52 C62 104 72 136 92 150" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="8" stroke-linecap="round"/>
+  <rect x="34" y="30" width="132" height="18" rx="9" fill="url(#${id})" stroke="${m.shade}" stroke-width="2"/>
+  <path d="M100 76 L107 92 L124 93 L111 104 L115 121 L100 112 L85 121 L89 104 L76 93 L93 92 Z" fill="${m.star}" opacity=".55"/>
+  <rect x="90" y="164" width="20" height="30" fill="${m.shade}"/>
+  <ellipse cx="100" cy="180" rx="17" ry="7" fill="url(#${id})"/>
+  <path d="M64 194 H136 L146 224 H54 Z" fill="url(#${id})"/>
+  <rect x="46" y="222" width="108" height="20" rx="5" fill="#141215" stroke="${m.shade}" stroke-width="3"/>
 </svg>`;
 }
-export const cup1 = (label = "", ribbons = null) => cupSVG({ fill: C.lime, shade: "#b9c834", big: true, ribbons, label });
-export const cup2 = (label = "", ribbons = null) => cupSVG({ fill: C.pink, shade: "#c955ba", big: false, ribbons, label });
+export const cup1 = (label = "", ribbons = null) => cupSVG({ metal: "gold", big: true, ribbons, label });
+export const cup2 = (label = "", ribbons = null) => cupSVG({ metal: "silver", big: false, ribbons, label });

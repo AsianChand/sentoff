@@ -1192,10 +1192,156 @@ function landing() {
     }).observe(box);
   })();
 
-  // The prize: floodlights, LED boards and ticker tape run only while the ceremony is on screen.
+  // The prize: Claude, Grok bot and Codex fight for the top step. The challenger jumps up and knocks
+  // the champion down onto 2nd, and 2nd falls off the stage. The cups fly up and change hands, the
+  // crowd goes up, and the one who fell jogs back in to wait for another go. Runs only on screen.
   (() => {
     const cer = $("#ceremony");
-    if (cer) new IntersectionObserver(([en]) => cer.classList.toggle("in", en.isIntersecting)).observe(cer);
+    if (!cer) return;
+    const M = $$(".masc", cer);
+    const gold = $(".ccup.g", cer);
+    const silver = $(".ccup.s", cer);
+    const b1 = $(".p1 .blk", cer);
+    const b2 = $(".p2 .blk", cer);
+    if (M.length < 3 || !gold || !silver || !b1 || !b2) return;
+    const T = 5600;
+    let G = null;
+    const geo = () => {
+      const c = cer.getBoundingClientRect();
+      const r1 = b1.getBoundingClientRect();
+      const r2 = b2.getBoundingClientRect();
+      const mw = M[0].offsetWidth;
+      const mh = M[0].offsetHeight;
+      G = {
+        mw,
+        mh,
+        g: [gold.offsetWidth, gold.offsetHeight],
+        s: [silver.offsetWidth, silver.offsetHeight],
+        s1: [r1.left - c.left + r1.width / 2, r1.top - c.top + 1],
+        s2: [r2.left - c.left + r2.width / 2, r2.top - c.top + 1],
+        f: [Math.min(c.width - mw * 0.7, r1.right - c.left + mw * 0.95), c.height - 3],
+        in: [c.width + mw, c.height - 3],
+        out: [-mw * 1.4, c.height + mh * 0.7],
+      };
+    };
+    const lerp = (a, b, u) => a + (b - a) * u;
+    const ph = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+    const arc = (p, q, h, u) => [lerp(p[0], q[0], u), lerp(p[1], q[1], u) - 4 * h * u * (1 - u)];
+    const eo = (u) => 1 - (1 - u) ** 2;
+    // Bobs run on the page clock, so nobody jumps when the roles turn over.
+    const bob = (n, ms, k) => Math.abs(Math.sin(n / ms)) * G.mh * k;
+    const champ = (t, n) => {
+      if (t < 2300) return { p: [G.s1[0], G.s1[1] - bob(n, 170, 0.05)], up: 1 };
+      if (t < 3000) {
+        const u = ph(t, 2300, 3000);
+        return { p: arc(G.s1, G.s2, G.mh * 0.85, u), r: -360 * eo(u), fly: 1 };
+      }
+      if (t < 3200) return { p: G.s2, sq: 1 - 0.2 * Math.sin(Math.PI * ph(t, 3000, 3200)) };
+      return { p: [G.s2[0], G.s2[1] - (t > 3400 ? bob(n, 260, 0.03) : 0)], up: t > 3400 };
+    };
+    const runner = (t, n) => {
+      if (t < 2850) return { p: [G.s2[0], G.s2[1] - bob(n, 260, 0.03)], up: 1 };
+      if (t < 3700) {
+        const u = ph(t, 2850, 3700);
+        return { p: arc(G.s2, G.out, G.mh * 0.75, u), r: 400 * u, fly: 1 };
+      }
+      if (t < 4000) return { p: G.in, hide: 1 };
+      if (t < 5000) {
+        const u = eo(ph(t, 4000, 5000));
+        return { p: [lerp(G.in[0], G.f[0], u), G.f[1] - bob(n, 70, 0.04)], r: -6 * (1 - u), run: 1 };
+      }
+      return { p: [G.f[0], G.f[1] - bob(n, 150, 0.1)] };
+    };
+    const challenger = (t, n) => {
+      if (t < 1500) return { p: [G.f[0], G.f[1] - bob(n, 150, 0.1)] };
+      if (t < 1750) return { p: G.f, sq: 1 - 0.22 * Math.sin(Math.PI * ph(t, 1500, 1750)) };
+      const land = [G.s1[0] + G.mw * 0.4, G.s1[1]];
+      if (t < 2300) {
+        const u = ph(t, 1750, 2300);
+        return { p: arc(G.f, land, (G.f[1] - G.s1[1]) * 0.6 + G.mh * 0.5, u), r: -14 * Math.sin(Math.PI * u), up: u > 0.3 };
+      }
+      if (t < 2500) {
+        const u = ph(t, 2300, 2500);
+        return { p: [lerp(land[0], G.s1[0], eo(u)), G.s1[1]], sq: 1 - 0.14 * Math.sin(Math.PI * u) };
+      }
+      return { p: [G.s1[0], G.s1[1] - (t > 2950 ? bob(n, 170, 0.05) : 0)], up: t > 2950 };
+    };
+    // A cup held up sits just over the head.
+    const over = (pose, c) => [pose.p[0], pose.p[1] - G.mh * (pose.sq || 1) - c[1] * 0.42];
+    const putM = (el, q) => {
+      const sq = q.sq || 1;
+      el.style.transform = `translate(${q.p[0].toFixed(1)}px, ${q.p[1].toFixed(1)}px) translate(0, ${(-G.mh / 2).toFixed(1)}px) rotate(${(q.r || 0).toFixed(1)}deg) translate(0, ${(G.mh / 2).toFixed(1)}px) scale(${(2 - sq).toFixed(3)}, ${sq.toFixed(3)}) translate(${(-G.mw / 2).toFixed(1)}px, ${-G.mh}px)`;
+      el.style.opacity = q.hide ? "0" : "";
+      el.classList.toggle("up", !!q.up);
+      el.classList.toggle("fly", !!q.fly);
+      el.classList.toggle("run", !!q.run);
+    };
+    const putC = (el, c, p, r = 0) => (el.style.transform = `translate(${(p[0] - c[0] / 2).toFixed(1)}px, ${(p[1] - c[1] / 2).toFixed(1)}px) rotate(${r.toFixed(1)}deg)`);
+    let roared = -1;
+    const draw = (el, n) => {
+      const k = Math.floor(el / T);
+      const t = el % T;
+      const x = (3 - (k % 3)) % 3;
+      const X = M[x];
+      const Y = M[(x + 1) % 3];
+      const Z = M[(x + 2) % 3];
+      const cx = champ(t, n);
+      const ry = runner(t, n);
+      const cz = challenger(t, n);
+      putM(X, cx);
+      putM(Y, ry);
+      putM(Z, cz);
+      // The gold cup flies off the old champion and drops into the new one's hands.
+      if (t < 2300) putC(gold, G.g, over(cx, G.g));
+      else if (t < 2950) {
+        const u = ph(t, 2300, 2950);
+        putC(gold, G.g, arc(over(champ(2299, n), G.g), over(challenger(2950, n), G.g), G.mh * 1.3, u), 360 * u);
+      } else putC(gold, G.g, over(cz, G.g));
+      // Silver goes up as 2nd is knocked off, and comes down to the old champion.
+      if (t < 2850) putC(silver, G.s, over(ry, G.s));
+      else if (t < 3400) {
+        const u = ph(t, 2850, 3400);
+        putC(silver, G.s, arc(over(runner(2849, n), G.s), over(champ(3400, n), G.s), G.mh * 1.1, u), -360 * u);
+      } else putC(silver, G.s, over(cx, G.s));
+      if (t >= 2950 && roared !== k) {
+        roared = k;
+        cer.classList.remove("roar");
+        void cer.offsetWidth;
+        cer.classList.add("roar");
+        setTimeout(() => cer.classList.remove("roar"), 1000);
+      }
+    };
+    let on = false;
+    let raf = 0;
+    let t0 = 0;
+    let paused = 0;
+    const frame = (n) => {
+      raf = 0;
+      if (!on || !G) return;
+      if (!t0) t0 = n;
+      draw(n - t0, n);
+      raf = requestAnimationFrame(frame);
+    };
+    const start = () => {
+      geo();
+      cer.classList.add("live");
+      draw(0, 0);
+      new IntersectionObserver(([en]) => {
+        cer.classList.toggle("in", en.isIntersecting);
+        if (calm.matches) return;
+        on = en.isIntersecting;
+        if (on && !raf) {
+          if (paused && t0) t0 += performance.now() - paused;
+          raf = requestAnimationFrame(frame);
+        } else if (!on) paused = performance.now();
+      }).observe(cer);
+    };
+    (document.fonts?.ready || Promise.resolve()).then(start);
+    addEventListener("resize", () => {
+      if (!G) return;
+      geo();
+      if (calm.matches || !on) draw(0, 0);
+    });
   })();
 
   function render(h) {
