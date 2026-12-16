@@ -786,7 +786,7 @@ function landing() {
     const END = 2400;
     const TOTAL = HALF * 2 + BREAK + END;
     function paint(m, phase) {
-      const i = phase === "ht" ? 3 : Math.min(5, Math.floor(m / 15));
+      const i = phase === "ht" ? 3 : Math.max(0, Math.min(5, Math.floor(m / 15)));
       const f = phase === "ft" ? 1 : phase === "ht" ? 0 : (m - i * 15) / 15;
       segs.forEach((s, j) => {
         const done = j < i || phase === "ft";
@@ -818,7 +818,8 @@ function landing() {
     let t0 = performance.now();
     const loop = (t) => {
       if (!seen) return;
-      const e = (t - t0) % TOTAL;
+      // The first frame can carry a timestamp from just before t0.
+      const e = Math.max(0, t - t0) % TOTAL;
       if (e < HALF) paint((45 * e) / HALF, "play");
       else if (e < HALF + BREAK) paint(45, "ht");
       else if (e < HALF * 2 + BREAK) paint(45 + (45 * (e - HALF - BREAK)) / HALF, "play");
