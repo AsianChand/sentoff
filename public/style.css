@@ -1346,21 +1346,10 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .cer-cast { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .masc, .ccup { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 0 0; will-change: transform; }
 .cer.live .masc, .cer.live .ccup { visibility: visible; }
-.masc { width: clamp(62px, 7.2vw, 94px); filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.5)); }
-.masc svg, .ccup svg { display: block; width: 100%; height: auto; overflow: visible; }
-.masc .arm { transform: rotate(var(--a)); transition: transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.masc .al { --a: 14deg; }
-.masc .ar { --a: -14deg; }
-.masc.up .al { --a: 142deg; }
-.masc.up .ar { --a: -142deg; }
-.masc.fly .al { animation: flail 0.16s linear infinite alternate; }
-.masc.fly .ar { animation: flail 0.16s linear -0.08s infinite alternate; }
-@keyframes flail { from { transform: rotate(60deg); } to { transform: rotate(170deg); } }
-.masc.run .l1 { animation: stride 0.2s ease-in-out infinite alternate; }
-.masc.run .l2 { animation: stride 0.2s ease-in-out -0.2s infinite alternate; }
-.masc.fly .l1, .masc.fly .l2 { animation: stride 0.14s linear infinite alternate; }
-@keyframes stride { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
-.ccup { z-index: 1; width: clamp(46px, 5.2vw, 68px); transform-origin: 50% 50%; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 16px rgba(232, 185, 72, 0.4)); }
+.masc { height: clamp(72px, 8.6vw, 116px); filter: drop-shadow(0 12px 10px rgba(0, 0, 0, 0.55)); }
+.masc img { display: block; width: auto; height: 100%; }
+.ccup svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ccup { z-index: 1; width: clamp(48px, 5.6vw, 74px); transform-origin: 50% 50%; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 16px rgba(232, 185, 72, 0.4)); }
 .ccup.s { width: clamp(38px, 4.3vw, 56px); filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 14px rgba(205, 211, 218, 0.3)); }
 .cer-tape { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .cer-tape i { position: absolute; top: -24px; left: var(--x); width: 6px; height: 12px; border-radius: 1px; background: var(--c); opacity: 0.8; animation: tape var(--t) linear var(--d) infinite; animation-play-state: paused; }
@@ -1399,7 +1388,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .cer-crowd { height: 52%; }
   .cer-lights i::before { top: 40px; width: 34px; height: 14px; margin-left: -17px; }
   .cer-stage { gap: 10px; justify-content: flex-start; padding-left: 5%; }
-  .masc { width: 56px; }
+  .masc { height: 62px; }
   .ccup { width: 42px; }
   .ccup.s { width: 35px; }
   .blk { width: 132px; height: 96px; }

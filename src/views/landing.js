@@ -1,6 +1,5 @@
 import { layout, esc, ticker, board, footer, logo, accountLink, NAME } from "./layout.js";
 import { ballSVG, sticker, cup1, cup2 } from "../../public/stickers.js";
-import { AGENT_LOGOS } from "../../public/agent-logos.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
 import { clientCtx, installPanel } from "./clients.js";
@@ -120,27 +119,9 @@ const CROWD = (() => {
     .join("")}</svg>`;
 })();
 
-// Three agent mascots in kits, the agent's mark on the head.
-const KITS = {
-  claude: { head: "#f5f3e4", rim: "#e4d9c3", logo: "#d97757", kit: "#d97757", trim: "#f5f3e4", shorts: "#f5f3e4", n: 10 },
-  grok: { head: "#0c0c0c", rim: "#c9d0d8", logo: "#f5f3e4", kit: "#2c2b31", trim: "#c9d0d8", shorts: "#0c0c0c", n: 7 },
-  codex: { head: "#f5f3e4", rim: "#e4d9c3", logo: "#0c0c0c", kit: "#6036fb", trim: "#f5f3e4", shorts: "#0c0c0c", n: 9 },
-};
-const mascot = (id) => {
-  const k = KITS[id];
-  const leg = (x, cls) =>
-    `<g class="lg ${cls}" style="transform-origin:${x + 6}px 112px"><rect x="${x}" y="108" width="12" height="30" rx="5" fill="${k.kit}"/><rect x="${x - (cls === "l1" ? 5 : 2)}" y="134" width="19" height="11" rx="5" fill="#0c0c0c"/></g>`;
-  const arm = (x, cls) =>
-    `<g class="arm ${cls}" style="transform-origin:${x + 6.5}px 70px"><rect x="${x}" y="65" width="13" height="32" rx="6.5" fill="${k.kit}"/><circle cx="${x + 6.5}" cy="98" r="7" fill="${k.head}"/></g>`;
-  return `<div class="masc" data-a="${id}"><svg viewBox="0 0 100 150" aria-hidden="true">${leg(35, "l1")}${leg(53, "l2")}
-<rect x="29" y="100" width="42" height="17" rx="6" fill="${k.shorts}"/>${arm(21, "al")}${arm(66, "ar")}
-<path d="M28 72 Q28 62 38 62 H62 Q72 62 72 72 L70 106 H30 Z" fill="${k.kit}"/>
-<path d="M42 62 Q50 71 58 62" fill="none" stroke="${k.trim}" stroke-width="3.5" stroke-linecap="round"/>
-<text x="50" y="96" text-anchor="middle" font-family="Unbounded, sans-serif" font-weight="900" font-size="19" fill="${k.trim}">${k.n}</text>
-<circle cx="50" cy="34" r="30" fill="${k.head}" stroke="${k.rim}" stroke-width="3"/>
-<g transform="translate(32 16) scale(1.5)" fill="${k.logo}" fill-rule="evenodd">${AGENT_LOGOS[id]}</g>
-<ellipse cx="37" cy="17" rx="9" ry="4.5" fill="#fff" opacity=".3" transform="rotate(-32 37 17)"/></svg></div>`;
-};
+// The agents' own 3D mascots, as in the Lanatools films: the Claude block, the Grok bot ball and the
+// Codex pixel robot.
+const mascot = (id) => `<div class="masc" data-a="${id}"><img src="/static/mascots/${id}.webp" alt="" width="${{ claude: 405, grok: 300, codex: 306 }[id]}" height="300" decoding="async"></div>`;
 
 const ceremony = () => `
 <div class="cer" id="ceremony" role="img" aria-label="Claude, Grok bot and Codex take turns knocking each other off the top step. A gold cup for 1st, a silver cup for 2nd.">

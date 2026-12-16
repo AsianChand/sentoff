@@ -1210,8 +1210,9 @@ function landing() {
       const c = cer.getBoundingClientRect();
       const r1 = b1.getBoundingClientRect();
       const r2 = b2.getBoundingClientRect();
-      const mw = M[0].offsetWidth;
       const mh = M[0].offsetHeight;
+      for (const m of M) m.w = m.offsetWidth;
+      const mw = Math.max(...M.map((m) => m.w));
       G = {
         mw,
         mh,
@@ -1270,11 +1271,8 @@ function landing() {
     const over = (pose, c) => [pose.p[0], pose.p[1] - G.mh * (pose.sq || 1) - c[1] * 0.42];
     const putM = (el, q) => {
       const sq = q.sq || 1;
-      el.style.transform = `translate(${q.p[0].toFixed(1)}px, ${q.p[1].toFixed(1)}px) translate(0, ${(-G.mh / 2).toFixed(1)}px) rotate(${(q.r || 0).toFixed(1)}deg) translate(0, ${(G.mh / 2).toFixed(1)}px) scale(${(2 - sq).toFixed(3)}, ${sq.toFixed(3)}) translate(${(-G.mw / 2).toFixed(1)}px, ${-G.mh}px)`;
+      el.style.transform = `translate(${q.p[0].toFixed(1)}px, ${q.p[1].toFixed(1)}px) translate(0, ${(-G.mh / 2).toFixed(1)}px) rotate(${(q.r || 0).toFixed(1)}deg) translate(0, ${(G.mh / 2).toFixed(1)}px) scale(${(2 - sq).toFixed(3)}, ${sq.toFixed(3)}) translate(${(-el.w / 2).toFixed(1)}px, ${-G.mh}px)`;
       el.style.opacity = q.hide ? "0" : "";
-      el.classList.toggle("up", !!q.up);
-      el.classList.toggle("fly", !!q.fly);
-      el.classList.toggle("run", !!q.run);
     };
     const putC = (el, c, p, r = 0) => (el.style.transform = `translate(${(p[0] - c[0] / 2).toFixed(1)}px, ${(p[1] - c[1] / 2).toFixed(1)}px) rotate(${r.toFixed(1)}deg)`);
     let roared = -1;
