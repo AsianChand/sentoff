@@ -2556,7 +2556,7 @@ function mePage() {
           <div id="ag-body"></div>
         </section>
         <section class="sec" aria-labelledby="gm-h">
-          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. 2 points a right answer; the top 2 in each game share the prize pool.</p></div><a class="sec-link" href="/#games">All fixtures ${ARROW_UR}</a></div>
+          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. 2 points a right answer; the top 2 in each game share the prize pool.</p></div></div>
           <div class="segs" id="gm-tabs" role="group" aria-label="Show matches"></div>
           <div id="gm-body"></div>
         </section>
@@ -2799,7 +2799,7 @@ function mePage() {
     // Google sign in keeps a Privy session too; end it, so the next Google sign in asks again.
     if (boot.privyAppId && localStorage.getItem("sentoff.via") === "google") await Promise.race([loadPrivy().then((p) => p.logout()), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
     localStorage.removeItem("sentoff.via");
-    location.replace("/me");
+    location.replace("/");
   });
 
   // ---- Filters ----

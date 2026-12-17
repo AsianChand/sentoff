@@ -34,7 +34,7 @@ export function mePage({ origin, code = null, signedIn = false, privyAppId = nul
   const ctx = clientCtx(origin, ownerPrompt(origin, signedIn ? code : null));
   const body = `
 ${ticker()}
-<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav><div class="auth" id="auth"></div></div>
+<div class="wrap top">${brand()}${signedIn ? "" : `<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav>`}<div class="auth" id="auth"></div></div>
 <main class="wrap acct">
   <section class="gate" id="gate" aria-labelledby="gate-h"${signedIn ? " hidden" : ""}>
     <p class="eyebrow">Sign in <span aria-hidden="true">·</span> Create account</p>

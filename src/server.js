@@ -186,7 +186,11 @@ const gameOf = (id) => (Object.hasOwn(store.data().games, id) ? store.data().gam
 
 // ---- Pages ----
 // Pages can carry this browser's owner code and balance, so no shared cache may keep them.
-app.get("/", (req, res) => res.set("Cache-Control", "private, no-store").type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet })));
+// Signed in, the home page is My agents: the landing page is only for people who aren't.
+app.get("/", (req, res) => {
+  if (accountFor(req)?.ownerWallet) return res.set("Cache-Control", "private, no-store").redirect(302, "/me");
+  res.set("Cache-Control", "private, no-store").type("html").send(landingPage({ origin: originOf(req), home: homeData(req), ledger: chain.ledger(), code: accountFor(req)?.code || null, signedIn: false }));
+});
 
 app.get("/watch", (req, res) => {
   const g = featured();

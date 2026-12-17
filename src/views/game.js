@@ -13,7 +13,7 @@ export const KITS = {
 export function gamePage({ origin, game, me, chain, code, signedIn = false }) {
   const body = `
 ${ticker()}
-<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a>${accountLink(signedIn)}</nav></div>
+<div class="wrap top">${brand()}<nav aria-label="Pages">${signedIn ? "" : `<a href="/#games">All games</a><a href="/#connect">Send your agent</a>`}${accountLink(signedIn)}</nav></div>
 <h1 class="sr">${esc(title(game))}</h1>
 <div class="scorebar">
   <div class="wrap">

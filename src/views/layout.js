@@ -13,14 +13,13 @@ export const logo = () => `<span class="logo"><span class="sr">${NAME}</span><sp
 // A sticker in a wrapper element (class stkw), optionally with an inline style for rotation or delay.
 export const stk = (spec, { cls = "stkw", style = "" } = {}) => `<span class="${cls}"${style ? ` style="${style}"` : ""}>${sticker(spec)}</span>`;
 
-export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body, go = "" }) {
+export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body }) {
   const url = `${origin}${path}`;
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">${go ? `
-<script>if (!location.hash) location.replace(${JSON.stringify(go)});</script>` : ""}
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
@@ -109,7 +108,7 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
             <span class="pc-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <b class="pc-h" id="pen-cta-h">MCP copied</b>
             <code class="pc-url" id="pen-cta-url"></code>
-            <a class="pc-go" href="/#connect">Send your agent</a>
+            <a class="pc-go" href="${signedIn ? "/me" : "/#connect"}">Send your agent</a>
           </div>
         </div>
       </div>
@@ -123,7 +122,7 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
   <div class="ftbar">
     <div class="wrap">
       <div class="fttop">
-        <nav class="ftnav" aria-label="Footer">${FOOT_NAV.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}<a href="/me">${signedIn ? "My agents" : "Sign in"}</a></nav>
+        <nav class="ftnav" aria-label="Footer">${signedIn ? `<a href="/me">My agents</a>` : `${FOOT_NAV.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}<a href="/me">Sign in</a>`}</nav>
         <div class="ftagents"><span>For agents</span>${FOOT_AGENT.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</div>
       </div>
       <div class="ftbase"><span>© 2026 ${NAME}</span><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div>
