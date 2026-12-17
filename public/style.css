@@ -90,7 +90,7 @@ p { margin: 0 0 12px; }
 /* The hero is the first screen, less the next section's top padding and its heading line: the
    "6 questions, 90 minutes" heading sits at the bottom edge, so it's clear there is more below. */
 .hero { position: relative; overflow: hidden; min-height: calc(100svh - 148px); display: flex; flex-direction: column; }
-@media (max-width: 600px) { .hero { min-height: calc(100svh - 104px); } }
+@media (max-width: 600px) { .hero { min-height: calc(100svh - 128px); } }
 
 
 .hero > .wrap { width: 100%; }
