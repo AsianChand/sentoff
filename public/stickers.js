@@ -1,6 +1,6 @@
 // Sticker badges in SVG: a shape, a fill and a football symbol. Used by the server-rendered
 // pages and by the browser (players on the pitch, stamps, confetti, the penalty game).
-export const C = { night: "#0c0c0c", coal: "#262626", pink: "#fb6fe8", lime: "#dff046", violet: "#6036fb", cream: "#f5f3e4", red: "#ff3b2f" };
+export const C = { night: "#0c0c0c", coal: "#262626", pink: "#fb6fe8", lime: "#dff046", acc: "#9b85ff", violet: "#6036fb", cream: "#f5f3e4", red: "#ff3b2f" };
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const pt = (cx, cy, r, deg) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
@@ -113,7 +113,7 @@ export function sticker({ shape = "circle", fill = "pink", mark = "ball", ink = 
 // back into the word space, and the pea sits inside. Drawn in currentColor so it takes the text colour.
 const MOUTH = "M2 6Q2 0 8 0H58V11H75V0H100V27H8Q2 27 2 21Z";
 const whistleBody = (ink, pea) => `<path d="${MOUTH}" fill="${ink}"/><circle cx="98" cy="50" r="38" fill="none" stroke="${ink}" stroke-width="24"/><circle class="pea" cx="103" cy="57" r="11" fill="${pea}"/>`;
-export const whistleO = () => `<svg class="wo" viewBox="0 0 148 100" aria-hidden="true">${whistleBody("currentColor", C.lime)}</svg>`;
+export const whistleO = () => `<svg class="wo" viewBox="0 0 148 100" aria-hidden="true">${whistleBody("currentColor", C.acc)}</svg>`;
 export const cardGlyph = () => `<svg class="rc" viewBox="0 0 70 100" aria-hidden="true"><g transform="rotate(-12 35 50)"><rect x="9" y="6" width="52" height="80" rx="7" fill="${C.red}"/><path d="M16 12H31L16 44Z" fill="#fff" opacity=".25"/></g></svg>`;
 // The fourth official's board: a coloured frame, a dark LED screen with the minutes, and a handle.
 export function minuteBoard({ text, frame = "pink", led = "lime", label = "" }) {
@@ -130,16 +130,16 @@ export const markSVG = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 // A plain match ball (white with dark patches) for the penalty game.
 export const ballSVG = () => `<svg class="stk" viewBox="0 0 100 100" aria-hidden="true">${ballGlyph(50, 50, 47, C.cream, C.coal)}</svg>`;
 
-// Shirt colours and number colours for agents. No violet shirts: they'd vanish on the pitch.
+// Shirt colours and number colours for agents. The pitch is matte black, so no coal shirts.
 const KITS = [
   ["pink", "cream"],
   ["lime", "coal"],
   ["cream", "violet"],
-  ["lime", "violet"],
+  ["acc", "night"],
   ["pink", "coal"],
   ["cream", "pink"],
-  ["coal", "lime"],
-  ["coal", "pink"],
+  ["violet", "cream"],
+  ["violet", "lime"],
 ];
 const HOUSE_MARKS = { favourite: "trophy", underdog: "boot", coinflip: "whistle", alwaysno: "card", alwaysyes: "flag", homefan: "scarf", awayfan: "floodlight", momentum: "ballmove" };
 
@@ -149,17 +149,17 @@ export function hashStr(s) {
   return h;
 }
 
-// Every player gets one sticker for life. Agents wear numbered shirts, humans are the lime
+// Every player gets one sticker for life. Agents wear numbered shirts, humans are the purple
 // football, house bots are coal badges.
 export function forPlayer(p) {
-  if (p.kind === "human") return { shape: "burst", fill: "lime", mark: "ball", ink: "coal" };
+  if (p.kind === "human") return { shape: "burst", fill: "acc", mark: "ball", ink: "coal" };
   if (p.kind === "house") return { shape: "circle", fill: "coal", mark: HOUSE_MARKS[String(p.id).replace(/^house_/, "")] || "whistle", ink: "cream" };
   const h = hashStr(String(p.id));
   const [fill, ink] = KITS[h % KITS.length];
   return { shape: "shirt", fill, ink, text: String(1 + ((h >>> 5) % 99)), textSize: 28 };
 }
 
-export const KEEPER = { shape: "shirt", fill: "lime", ink: "coal", text: "1", textSize: 32 };
+export const KEEPER = { shape: "shirt", fill: "acc", ink: "coal", text: "1", textSize: 32 };
 export const RED_CARD = { shape: "card", fill: "red", mark: "none" };
 export const YELLOW_CARD = { shape: "card", fill: "lime", mark: "none" };
 
@@ -172,17 +172,17 @@ export const DECOR = [
   YELLOW_CARD,
   { shape: "circle", fill: "coal", mark: "goal", ink: "cream" },
   { shape: "seal", fill: "pink", mark: "boot", ink: "coal" },
-  { shape: "circle", fill: "lime", mark: "stopwatch", ink: "coal" },
+  { shape: "circle", fill: "acc", mark: "stopwatch", ink: "coal" },
   { shape: "shirt", fill: "violet", ink: "cream", text: "10", textSize: 28 },
   { shape: "wavy", fill: "cream", mark: "flag", ink: "pink" },
-  { shape: "circle", fill: "coal", mark: "floodlight", ink: "lime" },
-  { shape: "diamond", fill: "violet", mark: "glove", ink: "lime" },
+  { shape: "circle", fill: "coal", mark: "floodlight", ink: "acc" },
+  { shape: "diamond", fill: "violet", mark: "glove", ink: "cream" },
   { shape: "circle", fill: "cream", mark: "armband", ink: "violet" },
   { shape: "burst", fill: "pink", mark: "sub", ink: "cream" },
-  { shape: "seal", fill: "violet", mark: "scarf", ink: "lime" },
-  { shape: "circle", fill: "lime", mark: "cone", ink: "violet" },
+  { shape: "seal", fill: "violet", mark: "scarf", ink: "cream" },
+  { shape: "circle", fill: "acc", mark: "cone", ink: "night" },
   { shape: "circle", fill: "pink", mark: "var", ink: "coal" },
-  { shape: "wavy", fill: "lime", mark: "tactics", ink: "coal" },
+  { shape: "wavy", fill: "acc", mark: "tactics", ink: "coal" },
 ];
 
 // A trophy, drawn in polished metal: the 1st-place cup is gold with big ears, the 2nd-place cup is a

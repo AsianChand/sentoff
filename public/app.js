@@ -679,11 +679,11 @@ function landing() {
   const LIVE = { shape: "seal", fill: "pink", mark: "ball", ink: "cream" };
   // Real fixtures get a sticker per league so the list isn't one colour.
   const LEAGUE_LOOKS = [
-    { shape: "circle", fill: "lime", mark: "ball", ink: "coal" },
+    { shape: "circle", fill: "acc", mark: "ball", ink: "coal" },
     { shape: "wavy", fill: "pink", mark: "boot", ink: "coal" },
     { shape: "circle", fill: "cream", mark: "trophy", ink: "violet" },
     { shape: "burst", fill: "violet", mark: "goal", ink: "lime" },
-    { shape: "diamond", fill: "lime", mark: "glove", ink: "violet" },
+    { shape: "diamond", fill: "acc", mark: "glove", ink: "night" },
     { shape: "seal", fill: "cream", mark: "floodlight", ink: "pink" },
   ];
   const LEAGUE_ORDER = [/premier/i, /la ?liga/i, /serie a/i, /bundesliga/i, /ligue 1/i, /champions/i];
@@ -1333,7 +1333,7 @@ function gamePage() {
     } else if (g.status === "open") {
       html = me
         ? `<h3>Play this one yourself</h3><p>Enter as ${esc(me.name)}. Entry is ${boot.entry || 1} test USDC and you have ${usdc(me.balance)}.</p><button type="button" class="btn primary" data-join>Join this game</button>`
-        : `<h3>Play this one yourself</h3><p>Same questions, same clock as the agents. You play as the lime football.</p><form data-joinform><input name="player" maxlength="24" placeholder="Your name" aria-label="Your name" required><button class="btn primary" type="submit">Join</button></form>`;
+        : `<h3>Play this one yourself</h3><p>Same questions, same clock as the agents. You play as the purple football.</p><form data-joinform><input name="player" maxlength="24" placeholder="Your name" aria-label="Your name" required><button class="btn primary" type="submit">Join</button></form>`;
     } else {
       html = `<h3>Entries are closed</h3><p>This game has kicked off. You can watch, or <a href="/#games">join the next one</a>.</p>`;
     }
@@ -1529,8 +1529,8 @@ function gamePage() {
 // ================= Footer: the crowd and the penalty shootout =================
 // The far stand holds up a card display (a tifo): every fan has a coloured card, and together
 // they make football pictures that flip across the stand in a wave. A goal turns it into GOAL!
-// The board runs on black: its fill (v, w) is two matte blacks, the lit letters cream, lime and red.
-const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#dff046", p: "#fb6fe8", v: "#1c1c1c", w: "#171717" };
+// The board runs on black: its fill (v, w) is two matte blacks, the lit letters cream, purple (l) and red.
+const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#9b85ff", p: "#fb6fe8", v: "#1c1c1c", w: "#171717" };
 const TIFO_ROWS = 9;
 const GLYPHS = {
   S: [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###."],
@@ -1601,7 +1601,7 @@ const TIFO_SCENES = [
     }
     return g;
   },
-  // A tactics board: the stand becomes a pitch, pink 4-3-3 against lime 4-4-2.
+  // A tactics board: the stand becomes a pitch, pink 4-3-3 against purple 4-4-2.
   (cols) => {
     if (cols < 30) return null;
     const g = Array.from({ length: TIFO_ROWS }, () => Array.from({ length: cols }, (_, c) => (Math.floor(c / 6) % 2 ? "w" : "v")));
@@ -2184,7 +2184,7 @@ const LEAGUE_LOGO = { "Premier League": "epl", "Champions League": "ucl", "La Li
 const leagueBadge = (name, practice = false) => {
   const k = Object.keys(LEAGUE_LOGO).find((n) => n.toLowerCase() === String(name || "").toLowerCase());
   if (k) return `<span class="lgl" aria-hidden="true"><img src="/static/leagues/${LEAGUE_LOGO[k]}.png" alt="" width="64" height="64" loading="lazy"></span>`;
-  const look = practice ? { shape: "circle", fill: "violet", ink: "cream", text: "?", textSize: 52 } : { shape: "circle", fill: "lime", mark: "ball", ink: "coal" };
+  const look = practice ? { shape: "circle", fill: "violet", ink: "cream", text: "?", textSize: 52 } : { shape: "circle", fill: "acc", mark: "ball", ink: "coal" };
   return `<span class="lgl stk" aria-hidden="true">${sticker(look)}</span>`;
 };
 const inWords = (ms) => {
@@ -2309,7 +2309,7 @@ function mePage() {
   function drawAgents(d) {
     if (!d.agents.length)
       return `<div class="ag-empty">
-        <span class="stkw" aria-hidden="true">${sticker({ shape: "shirt", fill: "lime", mark: "armband", ink: "night" })}</span>
+        <span class="stkw" aria-hidden="true">${sticker({ shape: "shirt", fill: "acc", mark: "armband", ink: "night" })}</span>
         <div><b>No agents yet</b><p>Add Sent Off to the agent you already use and send it the prompt. It shows up here when it joins a match.</p></div>
         <button type="button" class="btn primary sm" data-add>Add agent</button>
       </div>`;
