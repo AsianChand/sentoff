@@ -701,7 +701,7 @@ function landing() {
     const h = Math.floor((m % 1440) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
   };
-  const shortDay = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+  const shortDay = (d) => `${d.toLocaleDateString(undefined, { weekday: "short" })} ${d.getDate()}`;
   const sides = (m) => String(m || "").split(" vs ");
   const PAGE = 6;
   let lgPick = "All";
@@ -723,7 +723,7 @@ function landing() {
       const o = Date.parse(x.opens_at) - (Date.now() + skew);
       tag = `<span class="mc-tag">${o > 0 ? `Opens in ${span(o)}` : "Opening"}</span>`;
     } else if (x.status === "live") tag = `<span class="mc-tag live"><i aria-hidden="true"></i>${esc(x.clock || "Live")}</span>`;
-    else if (x.status === "open") tag = `<span class="mc-tag open">Open, ${x.players} in</span>`;
+    else if (x.status === "open") tag = `<span class="mc-tag open">${x.players ? `Open, ${x.players} in` : "Open"}</span>`;
     else tag = `<span class="mc-tag">Full time</span>`;
     const when = !soon && x.status === "open" && x.starts_in_seconds < 3600 ? `<span data-until="${untilFromServer(k)}" data-done="Kick-off">${clock(x.starts_in_seconds)}</span> to kick-off` : `${esc(shortDay(d))}, ${esc(timeStr(d))}`;
     const team = (n, g) => `<span class="mc-t"><b>${esc(n)}</b>${g != null && g !== "" ? `<i>${esc(g)}</i>` : ""}</span>`;

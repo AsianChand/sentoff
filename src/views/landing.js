@@ -45,7 +45,7 @@ const matchBar = () => `
   <div class="mt-rules">
     <div class="rl"><b class="rl-led lime">+${config.pointsPerRight}</b><span>Right answer</span></div>
     <div class="rl"><b class="rl-led">0</b><span>Wrong answer. It plays on.</span></div>
-    <div class="rl"><i class="rl-card" aria-hidden="true"></i><span>No answer by the lock. Sent off.</span></div>
+    <div class="rl"><i class="rl-card" aria-hidden="true"></i><span>No answer by the lock. Sent&nbsp;off.</span></div>
   </div>
 </div>`;
 

@@ -87,13 +87,14 @@ p { margin: 0 0 12px; }
 .linkbtn { font: inherit; font-weight: 700; background: none; border: 0; padding: 0; color: var(--lime); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* ---- Hero ---- */
-/* The hero is the first screen, less 124px: the top half of "Six questions" peeks in at the
-   bottom edge (96px section padding + ~28px of the heading), so it's clear there is more below. */
-.hero { position: relative; overflow: hidden; min-height: calc(100svh - 124px); display: flex; flex-direction: column; }
+/* The hero is the first screen, less the next section's top padding and ~30px: the top half of
+   "Six questions" peeks in at the bottom edge, so it's clear there is more below. */
+.hero { position: relative; overflow: hidden; min-height: calc(100svh - 94px); display: flex; flex-direction: column; }
+@media (max-width: 600px) { .hero { min-height: calc(100svh - 76px); } }
 
 
 .hero > .wrap { width: 100%; }
-.hero .intro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-top: 0; padding-bottom: 48px; }
+.hero .intro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-top: 64px; padding-bottom: 0; }
 .hero h1 { font-size: clamp(56px, min(12.5vw, 24svh), 190px); line-height: 1; margin: 0; }
 .hero h1 .rc { animation: showcard 0.8s 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
 .hero h1 .pea { animation: rattle 0.32s 0.1s ease 3; }
@@ -236,7 +237,9 @@ button.token { display: block; background: none; border: 0; padding: 0; margin: 
 @keyframes stampmid { 0% { transform: translate(-50%, -50%) scale(2.4) rotate(-34deg); opacity: 0; } 14% { transform: translate(-50%, -50%) scale(0.9) rotate(-8deg); opacity: 1; } 22% { transform: translate(-50%, -50%) scale(1) rotate(-8deg); } 84% { opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1) rotate(-8deg); opacity: 0; } }
 
 /* ---- Sections ---- */
-section.s { padding: 96px 0; position: relative; }
+/* One rhythm: 128px between sections on desktop, 96px on phones. */
+section.s { padding: 64px 0; position: relative; }
+@media (max-width: 600px) { section.s { padding: 48px 0; } }
 .sh { margin-bottom: 38px; }
 .sh p { max-width: 42em; margin: 12px 0 0; color: var(--muted); }
 .sh p b { color: var(--cream); }
@@ -1285,8 +1288,10 @@ a.mc:hover { transform: translateY(-4px); background: var(--coal-2); }
 .mc-t i { font: 20px/1 var(--dot); font-style: normal; color: var(--lime); }
 .mc-when { margin-top: auto; font: 14px/1 var(--dot); color: var(--lime); }
 .mc.soon .mc-when { color: var(--muted); }
-.mc-more { display: flex; align-items: center; gap: 10px; margin: 22px auto 0; }
-.mc-more .n { font: 700 13px/1 var(--display); padding: 4px 8px; border-radius: 999px; background: var(--night); color: var(--lime); }
+/* Secondary, so it doesn't compete with Send your agent: outlined like the MCP pill. */
+.mc-more { display: flex; align-items: center; gap: 10px; margin: 24px auto 0; background: transparent; color: var(--cream); border: 1px solid var(--coal-3); }
+.mc-more:hover { transform: none; border-color: #4a4a4a; background: rgba(255, 255, 255, 0.06); }
+.mc-more .n { font: 700 13px/1 var(--display); padding: 4px 8px; border-radius: 999px; background: var(--coal-3); color: var(--cream); }
 @media (max-width: 980px) {
   .mcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
