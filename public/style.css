@@ -87,19 +87,25 @@ p { margin: 0 0 12px; }
 .linkbtn { font: inherit; font-weight: 700; background: none; border: 0; padding: 0; color: var(--lime); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* ---- Hero ---- */
-.hero { position: relative; overflow: hidden; padding-bottom: 40px; }
+/* The hero is the whole first screen: logo, line, two buttons. The rest starts on scroll. */
+.hero { position: relative; overflow: hidden; min-height: 100svh; display: flex; flex-direction: column; }
 
 
-.hero .intro { text-align: center; padding-top: 72px; padding-bottom: 96px; }
-.hero h1 { font-size: clamp(56px, 9.4vw, 136px); line-height: 1; margin: 0; }
+.hero > .wrap { width: 100%; }
+.hero .intro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-top: 0; padding-bottom: 80px; }
+.hero h1 { font-size: clamp(56px, min(12.5vw, 24svh), 190px); line-height: 1; margin: 0; }
 .hero h1 .rc { animation: showcard 0.8s 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
 .hero h1 .pea { animation: rattle 0.32s 0.1s ease 3; }
 
 .hero h1 .in { display: block; width: 0.86em; flex: none; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.5)); }
 
-.hero .lede { font: 600 clamp(20px, 2vw, 26px)/1.35 var(--body); max-width: 30em; margin: 34px auto 40px; color: var(--cream); }
+.hero .lede { font: 600 clamp(20px, min(2.2vw, 3.6svh), 32px)/1.35 var(--body); max-width: 30em; margin: clamp(24px, 4svh, 40px) auto clamp(32px, 5svh, 52px); color: var(--cream); }
 .hero .lede b { color: var(--cream); font-weight: 700; }
-.hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.hero .ctas .btn { font-size: 19px; padding: 22px 36px; }
+.hero .mcpline { height: 64px; padding: 0 24px 0 28px; }
+.hero .mcpline code { font-size: 17px; }
+.hero .mcpline svg { width: 18px; height: 18px; }
 /* The MCP link beside Send your agent: the whole pill copies it. */
 .mcpline { display: inline-flex; align-items: center; gap: 14px; height: 53px; max-width: 100%; padding: 0 20px 0 24px; border-radius: 999px; border: 1px solid var(--coal-3); background: rgba(255, 255, 255, 0.03); color: var(--cream); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
 .mcpline:hover { border-color: #4a4a4a; background: rgba(255, 255, 255, 0.06); }
@@ -986,8 +992,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 @media (max-width: 980px) {
    .connect, .gamegrid { grid-template-columns: 1fr; }
 
-  .hero h1 { font-size: clamp(48px, 11vw, 100px); }
-  .hero .intro { padding-top: 24px; padding-bottom: 64px; }
 
   .rules-line { grid-template-columns: 1fr; gap: 18px; }
   .rules, .vs { grid-template-columns: 1fr 1fr; }
@@ -1032,7 +1036,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .plays li .tag { grid-column: 2; justify-self: start; }
   .plays li .ptx { grid-column: 2; }
   .hero h1 { font-size: clamp(38px, 15.4vw, 64px); }
-  .hero .intro { padding-top: 36px; padding-bottom: 48px; }
   .hero .lede { margin: 28px auto; }
   .match { padding: 12px; }
   .ftpitch { --gw: 100%; padding-top: 26px; }
@@ -1130,7 +1133,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .lb-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
 /* ---------- Home ---------- */
-.hero .intro { padding-bottom: 72px; }
 
 /* The matchday board: a stadium LED screen on two posts. */
 
@@ -1152,7 +1154,6 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 /* Coach your agent: the game plan as a squad of player cards. */
 
 @media (max-width: 600px) {
-  .hero .intro { padding-bottom: 48px; }
   .alltime th, .alltime td { padding-left: 10px; padding-right: 10px; }
 }
 
