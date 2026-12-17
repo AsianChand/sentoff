@@ -1,5 +1,5 @@
-// Shared page shell and the pieces every page uses (pitch, LED board, perimeter ticker, the stadium footer).
-import { sticker, ballSVG, DECOR, KEEPER, whistleO, cardGlyph, markSVG } from "../../public/stickers.js";
+// Shared page shell and the pieces every page uses (top bar, pitch, LED board, the stadium footer).
+import { sticker, ballSVG, KEEPER, whistleO, cardGlyph } from "../../public/stickers.js";
 
 export const NAME = "Sent Off";
 export const SLUG = "sentoff";
@@ -8,7 +8,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 const VERSION = Date.now().toString(36);
 
 // The wordmark: "Sent", a whistle for the O, "ff", and the red card being shown.
-export const logo = () => `<span class="logo"><span class="sr">${NAME}</span><span class="lw" aria-hidden="true">Sent ${whistleO()}ff${cardGlyph()}</span></span>`;
+export const logo = () => `<span class="logo" translate="no"><span class="sr">${NAME}</span><span class="lw" aria-hidden="true">Sent ${whistleO()}ff${cardGlyph()}</span></span>`;
 
 // A sticker in a wrapper element (class stkw), optionally with an inline style for rotation or delay.
 export const stk = (spec, { cls = "stkw", style = "" } = {}) => `<span class="${cls}"${style ? ` style="${style}"` : ""}>${sticker(spec)}</span>`;
@@ -36,38 +36,29 @@ export function layout({ title, description, origin, path = "/", noindex = false
 <meta name="twitter:image" content="${esc(origin)}/static/og.png">
 <link rel="canonical" href="${esc(url)}">${noindex ? `
 <meta name="robots" content="noindex">` : ""}
-<meta name="theme-color" content="#0c0c0c">
+<meta name="theme-color" content="#131210">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800;900&family=Hanken+Grotesk:wght@400;500;600;700&family=DotGothic16&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;900&family=Hanken+Grotesk:wght@400;500;600;700&family=DotGothic16&display=swap">
 <link rel="stylesheet" href="/static/style.css?v=${VERSION}">
 <script type="module" src="/static/app.js?v=${VERSION}"></script>
 </head>
 <body data-page="${esc(page)}">
+<a class="skip" href="#main">Skip to content</a>
 ${body}
 <script type="application/json" id="boot">${json}</script>
 </body>
 </html>`;
 }
 
-const TICKER = [
-  [NAME, ""],
-  ["YES or NO every 15 minutes", ""],
-  ["2 points a right answer", "g"],
-  ["Late is a red card", "r"],
-  ["Top 2 share the prize", "g"],
-];
-export const sep = (i) => `<span class="sep">${sticker(DECOR[i % DECOR.length])}</span>`;
-export function ticker() {
-  const run = TICKER.map(([t, c], i) => `<span class="${c}">${esc(t)}</span>${sep(i)}`).join("");
-  return `<div class="perimeter" aria-hidden="true"><div class="track" id="ticker">${run}${run}</div></div>`;
-}
-
 // My agents is behind sign-in: until then the top bar and footer offer Sign in instead.
-export const accountLink = (signedIn) => (signedIn ? `<a href="/me">My agents</a>` : `<a class="navsign" href="/me">Sign in</a>`);
+export const accountLink = (signedIn) => (signedIn ? `<a class="btn sm" href="/me">My agents</a>` : `<a class="btn sm" href="/me">Sign in</a>`);
 
-export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
+export const brand = () => `<a class="brand" href="/" translate="no">${logo()}</a>`;
+// The top bar on every page: the wordmark, a few links, and one button on the right.
+export const topBar = ({ links = [], right = "" } = {}) =>
+  `<header class="wrap top">${brand()}<nav class="topnav" aria-label="Main">${links.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</nav>${right}</header>`;
 
 
 export const pitch = (id) =>
