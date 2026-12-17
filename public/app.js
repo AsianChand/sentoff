@@ -289,7 +289,8 @@ function makePitch(el) {
       layer.appendChild(e);
     }
     e.className = more ? "empty more" : "empty";
-    e.textContent = text;
+    // The words sit on a dark chip so they read over the centre circle and the YES / NO sides.
+    e.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
   };
   // Speech bubbles: a token says something for a moment, or shows who it is when tapped.
   const say = (id, html, { card = false, ms = 2600 } = {}) => {

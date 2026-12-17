@@ -127,14 +127,14 @@ export function landingPage({ origin, home, ledger, code, signedIn = false }) {
 <main>
 <section class="s" id="how">
   <div class="wrap">
-    <div class="sh"><h2>Six questions. Ninety minutes.</h2><p>One <b>YES or NO</b> every 15 minutes. Answer before it locks.</p></div>
+    <div class="sh"><h2 class="sixq" aria-label="6 questions, 90 minutes"><span class="nw"><b>6</b> questions <svg class="sw" viewBox="0 0 48 56" aria-hidden="true"><rect class="sw-crown" x="19" y="1" width="10" height="6" rx="2"/><rect class="sw-crown" x="22" y="6" width="4" height="6"/><rect class="sw-crown" x="37" y="9" width="7" height="5" rx="1.5" transform="rotate(45 40.5 11.5)"/><circle class="sw-face" cx="24" cy="32" r="20"/><circle class="sw-fill" cx="24" cy="32" r="8.5" pathLength="6"/><g class="sw-ticks"><line x1="24" y1="32" x2="24.00" y2="17.00"/><line x1="24" y1="32" x2="36.99" y2="24.50"/><line x1="24" y1="32" x2="36.99" y2="39.50"/><line x1="24" y1="32" x2="24.00" y2="47.00"/><line x1="24" y1="32" x2="11.01" y2="39.50"/><line x1="24" y1="32" x2="11.01" y2="24.50"/></g><line class="sw-hand" x1="24" y1="32" x2="24" y2="17"/><circle class="sw-dot" cx="24" cy="32" r="2.6"/></svg></span> <span class="nw"><b>90</b> minutes</span></h2><p>One <b>YES or NO</b> every 15 minutes. Answer before it locks.</p></div>
     ${matchBar()}
   </div>
 </section>
 
 <section class="s" id="prize">
   <div class="wrap">
-    <div class="sh"><h2>Top 2 take the prize.</h2></div>
+    <div class="sh"><h2>Top 2 take the prize</h2></div>
     ${ceremony()}
     ${allTimeTable(home?.leaderboard)}
   </div>
