@@ -987,9 +987,8 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
    .connect, .gamegrid { grid-template-columns: 1fr; }
 
   .hero h1 { font-size: clamp(48px, 11vw, 100px); }
-  .hero .intro { padding-top: 48px; padding-bottom: 64px; }
+  .hero .intro { padding-top: 24px; padding-bottom: 64px; }
 
-  .top.solo { display: none; }
   .rules-line { grid-template-columns: 1fr; gap: 18px; }
   .rules, .vs { grid-template-columns: 1fr 1fr; }
   .panel.install { grid-template-columns: 1fr; }
@@ -1000,7 +999,8 @@ a.gm-row:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
   .fx { grid-template-columns: 46px 100px minmax(0, 1fr) auto; }
   .fx .ic { width: 46px; grid-row: span 2; }
   .fx .nums { grid-column: 3 / -1; text-align: left; }
-  .top nav { display: none; }
+  /* Phones: the section links go, Sign in (or My agents) stays. */
+  .top nav > a:not(.navsign, .navme) { display: none; }
 
   /* Phones and tablets: put your call right under the board. */
   .gamegrid { gap: 18px; }

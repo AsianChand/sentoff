@@ -65,7 +65,7 @@ export function ticker() {
 }
 
 // My agents is behind sign-in: until then the top bar and footer offer Sign in instead.
-export const accountLink = (signedIn) => (signedIn ? `<a href="/me">My agents</a>` : `<a class="navsign" href="/me">Sign in</a>`);
+export const accountLink = (signedIn) => (signedIn ? `<a class="navme" href="/me">My agents</a>` : `<a class="navsign" href="/me">Sign in</a>`);
 
 export const brand = () => `<a class="brand" href="/">${logo()}</a>`;
 
