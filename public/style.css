@@ -1351,25 +1351,21 @@ a.mc:hover { transform: translateY(-4px); background: var(--coal-2); }
   .pencta.show { animation: none; }
 }
 
-/* Footer: one link row, agent files as LED chips, a giant wordmark. */
-.ftbar { background: var(--night-2); padding: 40px 0 22px; overflow: hidden; }
-.fttop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; }
-.ftnav { display: flex; flex-wrap: wrap; gap: 6px 26px; }
-.ftnav a { color: var(--cream); font-size: 15.5px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
+/* Footer: two quiet rows under the penalty goal. */
+.ftbar { background: var(--night-2); padding: 28px 0 24px; }
+.fttop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; }
+.ftnav { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.ftnav a { color: var(--cream); font-size: 15px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
 .ftnav a:hover, .ftnav a:focus-visible { color: var(--lime); }
-.ftagents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ftagents span { margin-right: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.ftagents a { padding: 8px 12px; border-radius: 10px; background: #050505; color: var(--lime); font: 14px/1 var(--dot); text-decoration: none; text-shadow: 0 0 8px rgba(223, 240, 70, 0.4); transition: background 0.15s, color 0.15s; }
-.ftagents a:hover, .ftagents a:focus-visible { background: var(--lime); color: var(--night); text-shadow: none; }
-.ftmark { display: block; width: fit-content; margin: 44px auto 26px; color: var(--cream); text-decoration: none; }
-.ftmark .logo { display: block; font-size: clamp(54px, 16.5vw, 198px); line-height: 0.9; }
-.ftbase { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; color: var(--muted); font-size: 13.5px; }
+.ftagents { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.ftagents span { color: var(--muted); font-size: 14px; }
+.ftagents a { color: var(--cream); font-size: 14px; font-weight: 600; text-decoration: none; transition: color 0.15s; }
+.ftagents a:hover, .ftagents a:focus-visible { color: var(--lime); }
+.ftbase { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-top: 20px; color: var(--muted); font-size: 13.5px; }
 @media (max-width: 760px) {
-  .ftbar { padding: 30px 0 20px; }
+  .ftbar { padding: 24px 0 20px; }
   .fttop { flex-direction: column; align-items: flex-start; }
   .ftnav { gap: 6px 20px; }
-  .ftmark { margin: 32px auto 20px; }
-  .ftmark .logo { font-size: 15vw; }
 }
 
 /* Penalties: one screen. Scrolling near it settles on the LED band, so the whole game is in view. */
@@ -1377,32 +1373,3 @@ html { scroll-snap-type: y proximity; }
 .stands { scroll-snap-align: start; }
 .ftbar { scroll-snap-align: end; }
 
-/* Footer wordmark: a free kick. The letters are the wall, your pointer is the ball. The spacing
-   lives on .ftplay (not the mark's margins) so the space under the word is part of the pitch. */
-.ftplay { position: relative; z-index: 2; touch-action: pan-y; padding: 44px 0 26px; }
-.ftplay .ftmark { margin: 0 auto; }
-@media (max-width: 760px) { .ftplay { padding: 32px 0 20px; } }
-@media (hover: hover) and (pointer: fine) { .ftplay { cursor: none; } }
-.fm .fl { position: relative; z-index: 1; display: inline-block; will-change: transform; }
-.fm .fl > i { display: inline-block; font-style: normal; }
-.fm .fo { position: relative; margin-left: -0.3em; }
-.fm .fo .wo { margin-left: 0; }
-.fm .fo .fblow { position: absolute; left: -0.34em; top: -0.16em; width: 0.34em; height: 0.34em; opacity: 0; pointer-events: none; overflow: visible; }
-.ftmark.blow .fblow { animation: fblow 0.5s ease-out 2; }
-.ftmark.blow .fo > i { animation: fwig 0.25s ease 2; }
-.ftmark.blow .pea { animation: rattle 0.22s ease 4; }
-@keyframes fblow { 0% { opacity: 0; transform: translateX(12%) scale(0.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateX(-35%) scale(1.2); } }
-@keyframes fwig { 50% { transform: rotate(-8deg) scale(1.1); } }
-.fball { position: absolute; left: 0; top: 0; width: clamp(30px, 4vw, 54px); pointer-events: none; opacity: 0; transition: opacity 0.15s ease; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 0.35)); z-index: 3; }
-.fball svg { display: block; width: 100%; height: auto; }
-.fball.behind { z-index: 0; }
-.fgoal { position: absolute; z-index: 0; pointer-events: none; opacity: 0; border: solid rgba(245, 243, 228, 0.55); border-bottom: 0; border-radius: 6px 6px 0 0; transition: opacity 0.25s ease; background: repeating-linear-gradient(60deg, transparent 0 13px, rgba(245, 243, 228, 0.07) 13px 14px), repeating-linear-gradient(-60deg, transparent 0 13px, rgba(245, 243, 228, 0.07) 13px 14px); }
-.fgoal.on { opacity: 1; }
-.fgoal.hit { animation: fbulge 0.5s ease-out; }
-@keyframes fbulge { 30% { transform: scale(1.012, 0.985) translateY(-3px); } 60% { transform: scale(0.996, 1.006); } }
-.fspray { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; pointer-events: none; }
-.fspray path { fill: none; stroke: #fff; stroke-linecap: round; }
-.fspray path.foam { stroke: rgba(255, 255, 255, 0.28); filter: blur(1.5px); }
-.fspray.fade { transition: opacity 1.6s ease; opacity: 0; }
-.frip { position: absolute; z-index: 0; border: 2px solid rgba(245, 243, 228, 0.7); border-radius: 50%; pointer-events: none; animation: frip 0.7s ease-out forwards; }
-@keyframes frip { from { transform: translate(-50%, -50%) scale(0.2); opacity: 1; } to { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }

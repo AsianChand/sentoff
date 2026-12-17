@@ -92,10 +92,6 @@ const ZONES = [
   ["bottom", "middle"],
   ["bottom", "right"],
 ];
-// The footer wordmark is a free kick: one span per letter, so each one is a player in the wall.
-const BLOW = `<svg class="fblow" viewBox="0 0 40 40" aria-hidden="true"><path d="M30 10L9 3M30 19H5M30 28L9 36" fill="none" stroke="#dff046" stroke-width="4.5" stroke-linecap="round"/></svg>`;
-const fl = (c, i) => `<span class="fl${c ? "" : " fo"}" data-i="${i}"><i>${c || whistleO()}</i>${c ? "" : BLOW}</span>`;
-const footMark = () => `<div class="ftplay" role="img" aria-label="${NAME}"><div class="ftmark"><span class="logo fm"><span class="lw" aria-hidden="true">${["S", "e", "n", "t"].map(fl).join("")} ${fl("", 4)}${fl("f", 5)}${fl("f", 6)}<span class="fl fc" data-i="7">${cardGlyph()}</span></span></span></div><span class="fball" aria-hidden="true">${ballSVG()}</span></div>`;
 const FOOT_NAV = [["How it works", "/#how"], ["The prize", "/#prize"], ["Fixtures", "/#games"]];
 const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP card", "/.well-known/mcp/server-card.json"]];
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">
@@ -130,7 +126,6 @@ export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class
         <nav class="ftnav" aria-label="Footer">${FOOT_NAV.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}<a href="/me">${signedIn ? "My agents" : "Sign in"}</a></nav>
         <div class="ftagents"><span>For agents</span>${FOOT_AGENT.map(([t, u]) => `<a href="${u}">${t}</a>`).join("")}</div>
       </div>
-      ${footMark()}
       <div class="ftbase"><span>© 2026 ${NAME}</span><a class="ftpow" href="https://lanatools.sh" rel="noopener" target="_blank"><span>Powered by</span><img src="/static/lanatools-white.png" alt="" width="20" height="20"><b>Lanatools</b></a></div>
     </div>
   </div>
