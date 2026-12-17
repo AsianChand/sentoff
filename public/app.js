@@ -1529,7 +1529,8 @@ function gamePage() {
 // ================= Footer: the crowd and the penalty shootout =================
 // The far stand holds up a card display (a tifo): every fan has a coloured card, and together
 // they make football pictures that flip across the stand in a wave. A goal turns it into GOAL!
-const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#dff046", p: "#fb6fe8", v: "#6036fb", w: "#5429ee" };
+// The board runs on black: its fill (v, w) is two matte blacks, the lit letters cream, lime and red.
+const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#dff046", p: "#fb6fe8", v: "#1c1c1c", w: "#171717" };
 const TIFO_ROWS = 9;
 const GLYPHS = {
   S: [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###."],

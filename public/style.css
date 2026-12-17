@@ -445,11 +445,11 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 @keyframes wave { 0%, 100% { transform: none; } 35% { transform: translateY(-9px); } }
 .crowd.groan i { animation: groan 0.8s ease both; }
 @keyframes groan { 40% { transform: translateY(4px) scale(0.85); } }
-.ftpitch { --gw: clamp(340px, calc((100svh - 410px) * 2.6), min(720px, 80vw)); background: repeating-linear-gradient(90deg, var(--violet) 0 90px, var(--violet-2) 90px 180px); padding-top: 34px; padding-bottom: 16px; position: relative; overflow: hidden; }
+.ftpitch { --gw: clamp(340px, calc((100svh - 410px) * 2.6), min(720px, 80vw)); background: radial-gradient(60% 90% at 50% 0%, rgba(255, 255, 255, 0.05), transparent 70%), repeating-linear-gradient(90deg, #181818 0 90px, #131313 90px 180px); padding-top: 34px; padding-bottom: 16px; position: relative; overflow: hidden; }
 .pens { display: grid; justify-items: center; gap: 22px; }
 .goalwrap { width: var(--gw); }
 .goal { --pw: clamp(11px, 1.5vw, 17px); position: relative; aspect-ratio: 3 / 1.15; }
-.goal .gnet { position: absolute; inset: calc(var(--pw) * 0.66) calc(var(--pw) * 0.66) 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42'%3E%3Cpath d='M0 7L12 0L24 7V21L12 28L0 21ZM12 28V42' fill='none' stroke='%23fff' stroke-opacity='.55' stroke-width='1.3'/%3E%3C/svg%3E") 0 0 / 22px 38.5px, linear-gradient(rgba(24, 10, 90, 0.3), rgba(24, 10, 90, 0) 38%), radial-gradient(120% 100% at 50% 100%, rgba(255, 255, 255, 0.1), transparent 70%), rgba(255, 255, 255, 0.13); transform-origin: var(--bx, 50%) var(--by, 50%); }
+.goal .gnet { position: absolute; inset: calc(var(--pw) * 0.66) calc(var(--pw) * 0.66) 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42'%3E%3Cpath d='M0 7L12 0L24 7V21L12 28L0 21ZM12 28V42' fill='none' stroke='%23fff' stroke-opacity='.55' stroke-width='1.3'/%3E%3C/svg%3E") 0 0 / 22px 38.5px, linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0) 38%), radial-gradient(120% 100% at 50% 100%, rgba(255, 255, 255, 0.06), transparent 70%), rgba(255, 255, 255, 0.05); transform-origin: var(--bx, 50%) var(--by, 50%); }
 .goal .gnet.bulge { animation: bulge 0.7s ease-out; }
 @keyframes bulge { 30% { transform: scale(1.04); filter: brightness(1.35); } }
 .goal .bar { position: absolute; left: 0; right: 0; top: 0; height: var(--pw); border-radius: calc(var(--pw) / 2); background: var(--cream); z-index: 2; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2); }
@@ -1353,7 +1353,7 @@ a.mc:hover { transform: translateY(-4px); background: var(--coal-2); }
 /* Penalties: the box in perspective, as the taker sees it. */
 .box { --ph: 150px; --ln: rgba(245, 243, 228, 0.9); position: relative; height: 180px; }
 .persp { position: absolute; inset: 0; overflow: hidden; perspective: 300px; perspective-origin: 50% 0; }
-.plane { position: absolute; left: 0; right: 0; top: 0; height: var(--ph); transform-origin: 50% 0; transform: rotateX(50deg); background: linear-gradient(rgba(10, 10, 10, 0.22), transparent 70%), repeating-linear-gradient(90deg, var(--violet) 0 90px, var(--violet-2) 90px 180px); border-top: 5px solid var(--cream); }
+.plane { position: absolute; left: 0; right: 0; top: 0; height: var(--ph); transform-origin: 50% 0; transform: rotateX(50deg); background: linear-gradient(rgba(10, 10, 10, 0.22), transparent 70%), repeating-linear-gradient(90deg, #181818 0 90px, #131313 90px 180px); border-top: 5px solid var(--cream); }
 .plane .six { position: absolute; left: 50%; top: 0; width: calc(var(--gw) * 1.28); height: 23%; transform: translateX(-50%); border: 4px solid var(--ln); border-top: 0; }
 .plane .area { position: absolute; left: 50%; top: 0; width: min(calc(var(--gw) * 1.6), 78%); height: 64%; transform: translateX(-50%); border: 4px solid var(--ln); border-top: 0; }
 .plane .arc { position: absolute; left: 50%; top: 100%; width: calc(var(--gw) * 0.5); height: calc(var(--ph) * 0.15); transform: translateX(-50%); margin-top: 0; border: 4px solid var(--ln); border-top: 0; border-radius: 0 0 50% 50% / 0 0 100% 100%; }
@@ -1424,3 +1424,22 @@ html { scroll-snap-type: y proximity; }
 .stands { scroll-snap-align: start; }
 .ftbar { scroll-snap-align: end; }
 
+/* ---------- One frame for the landing blocks ---------- */
+/* The match bar, the prize, Send your agent and the fixture cards share one look: the same matte
+   black, the same hairline edge, the same corners. On desktop the three big blocks are one height. */
+:root { --blk-bg: linear-gradient(180deg, #171717, #0f0f0f); --blk-edge: rgba(255, 255, 255, 0.08); --blk-r: 28px; }
+.mbar, .cer, #connect .panel.install { border-radius: var(--blk-r); border: 1px solid var(--blk-edge); }
+.mbar, #connect .panel.install { background: var(--blk-bg); }
+#connect .panel.install .clients { background: rgba(255, 255, 255, 0.025); border-right-color: var(--blk-edge); }
+.mc, .mc.soon { background: var(--blk-bg); box-shadow: inset 0 0 0 1px var(--blk-edge); border-radius: 22px; }
+a.mc:hover { background: linear-gradient(180deg, #1d1d1d, #141414); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+@media (min-width: 981px) {
+  .mbar, .cer, #connect .panel.install { height: auto; min-height: 460px; }
+  .cer { height: 460px; }
+  .mbar { display: flex; flex-direction: column; justify-content: space-between; }
+  #connect .panel.install .steps { display: flex; flex-direction: column; justify-content: center; padding-top: 28px; padding-bottom: 28px; }
+}
+@media (max-width: 600px) {
+  :root { --blk-r: 22px; }
+  .mc, .mc.soon { border-radius: 18px; }
+}
