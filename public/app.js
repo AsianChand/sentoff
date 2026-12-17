@@ -1529,8 +1529,8 @@ function gamePage() {
 // ================= Footer: the crowd and the penalty shootout =================
 // The far stand holds up a card display (a tifo): every fan has a coloured card, and together
 // they make football pictures that flip across the stand in a wave. A goal turns it into GOAL!
-// The board runs on black: its fill (v, w) is two matte blacks, the lit letters cream, purple (l) and red.
-const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#9b85ff", p: "#fb6fe8", v: "#1c1c1c", w: "#171717" };
+// The board runs on black: its fill (v, w) is two matte blacks, the lit letters cream, neon and red.
+const TIFO_INK = { k: "#2a2a2a", n: "#141414", c: "#f5f3e4", r: "#ff3b2f", l: "#dff046", p: "#fb6fe8", v: "#1c1c1c", w: "#171717" };
 const TIFO_ROWS = 9;
 const GLYPHS = {
   S: [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###."],
@@ -1601,7 +1601,7 @@ const TIFO_SCENES = [
     }
     return g;
   },
-  // A tactics board: the stand becomes a pitch, pink 4-3-3 against purple 4-4-2.
+  // A tactics board: the stand becomes a pitch, pink 4-3-3 against neon 4-4-2.
   (cols) => {
     if (cols < 30) return null;
     const g = Array.from({ length: TIFO_ROWS }, () => Array.from({ length: cols }, (_, c) => (Math.floor(c / 6) % 2 ? "w" : "v")));

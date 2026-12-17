@@ -31,7 +31,7 @@ const allTimeTable = (lb) => {
 
 
 // How it works: a match bar. A ball rolls through the 90 minutes and each question locks as it starts.
-const SEG_COLS = ["pink", "violet", "cream", "acc", "pink", "violet"];
+const SEG_COLS = ["violet", "lime", "pink", "cream", "violet", "lime"];
 const matchBar = () => `
 <div class="mbar" id="mt">
   <div class="mt-top">

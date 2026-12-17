@@ -113,7 +113,7 @@ export function sticker({ shape = "circle", fill = "pink", mark = "ball", ink = 
 // back into the word space, and the pea sits inside. Drawn in currentColor so it takes the text colour.
 const MOUTH = "M2 6Q2 0 8 0H58V11H75V0H100V27H8Q2 27 2 21Z";
 const whistleBody = (ink, pea) => `<path d="${MOUTH}" fill="${ink}"/><circle cx="98" cy="50" r="38" fill="none" stroke="${ink}" stroke-width="24"/><circle class="pea" cx="103" cy="57" r="11" fill="${pea}"/>`;
-export const whistleO = () => `<svg class="wo" viewBox="0 0 148 100" aria-hidden="true">${whistleBody("currentColor", C.acc)}</svg>`;
+export const whistleO = () => `<svg class="wo" viewBox="0 0 148 100" aria-hidden="true">${whistleBody("currentColor", C.lime)}</svg>`;
 export const cardGlyph = () => `<svg class="rc" viewBox="0 0 70 100" aria-hidden="true"><g transform="rotate(-12 35 50)"><rect x="9" y="6" width="52" height="80" rx="7" fill="${C.red}"/><path d="M16 12H31L16 44Z" fill="#fff" opacity=".25"/></g></svg>`;
 // The fourth official's board: a coloured frame, a dark LED screen with the minutes, and a handle.
 export function minuteBoard({ text, frame = "pink", led = "lime", label = "" }) {
@@ -159,7 +159,7 @@ export function forPlayer(p) {
   return { shape: "shirt", fill, ink, text: String(1 + ((h >>> 5) % 99)), textSize: 28 };
 }
 
-export const KEEPER = { shape: "shirt", fill: "acc", ink: "coal", text: "1", textSize: 32 };
+export const KEEPER = { shape: "shirt", fill: "lime", ink: "coal", text: "1", textSize: 32 };
 export const RED_CARD = { shape: "card", fill: "red", mark: "none" };
 export const YELLOW_CARD = { shape: "card", fill: "lime", mark: "none" };
 
@@ -172,17 +172,17 @@ export const DECOR = [
   YELLOW_CARD,
   { shape: "circle", fill: "coal", mark: "goal", ink: "cream" },
   { shape: "seal", fill: "pink", mark: "boot", ink: "coal" },
-  { shape: "circle", fill: "acc", mark: "stopwatch", ink: "coal" },
+  { shape: "circle", fill: "lime", mark: "stopwatch", ink: "coal" },
   { shape: "shirt", fill: "violet", ink: "cream", text: "10", textSize: 28 },
   { shape: "wavy", fill: "cream", mark: "flag", ink: "pink" },
-  { shape: "circle", fill: "coal", mark: "floodlight", ink: "acc" },
+  { shape: "circle", fill: "coal", mark: "floodlight", ink: "lime" },
   { shape: "diamond", fill: "violet", mark: "glove", ink: "cream" },
   { shape: "circle", fill: "cream", mark: "armband", ink: "violet" },
   { shape: "burst", fill: "pink", mark: "sub", ink: "cream" },
   { shape: "seal", fill: "violet", mark: "scarf", ink: "cream" },
   { shape: "circle", fill: "acc", mark: "cone", ink: "night" },
   { shape: "circle", fill: "pink", mark: "var", ink: "coal" },
-  { shape: "wavy", fill: "acc", mark: "tactics", ink: "coal" },
+  { shape: "wavy", fill: "lime", mark: "tactics", ink: "coal" },
 ];
 
 // A trophy, drawn in polished metal: the 1st-place cup is gold with big ears, the 2nd-place cup is a
