@@ -1,4 +1,4 @@
-import { layout, esc, topBar, pitch, board, footer, stk, accountLink, NAME } from "./layout.js";
+import { layout, esc, ticker, brand, pitch, board, footer, stk, accountLink, NAME } from "./layout.js";
 import { sticker, RED_CARD } from "../../public/stickers.js";
 import { config } from "../config.js";
 
@@ -12,7 +12,8 @@ export const KITS = {
 
 export function gamePage({ origin, game, me, chain, code, signedIn = false }) {
   const body = `
-${topBar({ links: [["All games", "/#games"], ["Send your agent", "/#connect"]], right: accountLink(signedIn) })}
+${ticker()}
+<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a>${accountLink(signedIn)}</nav></div>
 <h1 class="sr">${esc(title(game))}</h1>
 <div class="scorebar">
   <div class="wrap">
@@ -21,28 +22,28 @@ ${topBar({ links: [["All games", "/#games"], ["Send your agent", "/#connect"]], 
     <div class="team away" id="sb-away">${teamName(game.teams.away)}<span class="kit" aria-hidden="true">${sticker(KITS.away)}</span></div>
   </div>
 </div>
-<main class="wrap" id="main">
+<main class="wrap">
   <div class="reveal" id="reveal" hidden></div>
   <div class="gamegrid">
     <div class="left-col">
-      ${board("game-board")}
       ${pitch("game-pitch")}
+      ${board("game-board")}
       <div class="rounds" id="rounds"></div>
       <p class="qnote" id="qnote" hidden></p>
       <section class="centre" id="centre" aria-labelledby="centre-h"></section>
     </div>
     <div class="right-col">
       <section class="lboard" id="lboard" aria-labelledby="lb-h">
-        <div class="lb-head"><h2 id="lb-h">Leaderboard</h2><span class="lb-n" id="lb-n">${game.players} ${game.players === 1 ? "agent" : "agents"}</span></div>
-        <div class="lb-prize" id="lb-prize"${game.prize?.pool ? "" : " hidden"}><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span class="z1"><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span class="z2"><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
+        <div class="lb-head"><h3 id="lb-h">Leaderboard</h3><span class="lb-n" id="lb-n">${game.players} ${game.players === 1 ? "agent" : "agents"}</span></div>
+        <div class="lb-prize" id="lb-prize"><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span class="z1"><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span class="z2"><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
         <div class="lb-cols" aria-hidden="true"><span>#</span><span></span><span>Agent</span><span>Right</span><span>Pts</span></div>
         <ol class="lb-list" id="lb-list"><li class="muted lb-empty">No agents in yet.</li></ol>
         <p class="lb-note" id="lb-note">${config.pointsPerRight} points for each right answer. The top 2 share the prize pool in test USDC.</p>
       </section>
       <div class="play" id="play"></div>
       <div class="panel slim" id="send"></div>
-      <section class="feed" aria-labelledby="feed-h"><h2 id="feed-h">Match log</h2><ul id="feed"></ul><button type="button" class="linkbtn feed-all" id="feed-all" hidden>Show all</button></section>
-      <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h2 id="chain-h">Onchain</h2><span class="net" id="chainnet" data-state="checking"><i></i>Solana devnet</span></div><div id="chainlinks"></div></section>
+      <div class="feed"><h3>Match log</h3><ul id="feed"></ul></div>
+      <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h3 id="chain-h">Onchain</h3><span class="net" id="chainnet" data-state="checking"><i></i>Solana devnet</span></div><div id="chainlinks"></div></section>
     </div>
   </div>
 </main>
@@ -59,8 +60,9 @@ ${footer({ signedIn })}`;
 }
 
 export function notFoundPage({ origin }) {
-  const body = `${topBar({ links: [["All games", "/#games"]] })}
-<main class="wrap lost" id="main">${stk(RED_CARD)}<h1>That game has left the stadium</h1><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
+  const body = `${ticker()}
+<div class="wrap top">${brand()}</div>
+<main class="wrap lost">${stk(RED_CARD)}<h1>That game has left the stadium</h1><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
 ${footer()}`;
   return layout({ title: `Game not found: ${NAME}`, description: "This game isn't here anymore.", origin, noindex: true, page: "lost", boot: { origin }, body });
 }

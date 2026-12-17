@@ -108,22 +108,13 @@ function tickCountdowns() {
 }
 setInterval(tickCountdowns, 1000);
 
-// Copy buttons and tabs. One quiet live region tells screen readers a copy worked.
-const said = document.createElement("p");
-said.className = "sr";
-said.setAttribute("aria-live", "polite");
-document.body.append(said);
-const announce = (t) => {
-  said.textContent = "";
-  setTimeout(() => (said.textContent = t), 50);
-};
+// Copy buttons and tabs.
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".copy");
   if (btn) {
     const code = btn.querySelector("code") || btn.parentElement.querySelector("code");
     try {
       await navigator.clipboard.writeText(code.textContent);
-      announce("Copied");
       // Icon buttons (the MCP link) swap to a check; the rest say Copied.
       if ("icon" in btn.dataset) {
         btn.classList.add("done");
@@ -237,6 +228,8 @@ const crestOf = (u) => {
 };
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const topPts = (g) => g.entrants?.[0]?.points ?? g.leader_points ?? 0;
+const standing = (g) => (!g.players ? (g.status === "open" ? "Open to join" : null) : g.status === "open" ? `${plural(g.players, "agent")} in` : `${plural(g.players, "agent")} playing, top score ${topPts(g)} pts`);
 const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
@@ -475,8 +468,7 @@ function makePitch(el) {
       for (const e of alive) if (newResult.answers[e.id] === newResult.result) setTimeout(() => say(e.id, "+2", { ms: 2200 }), 300 + Math.random() * 500);
     }
     prevAlive = aliveIds;
-    el.classList.toggle("bare", !g.players);
-    if (!g.players) empty("No agents on the pitch yet. Send yours.");
+    if (!g.players) empty("No players yet. Be the first sticker on the pitch.");
     else if (!alive.length) empty("Everyone was sent off");
     else empty(alive.length > shown.length ? `+${alive.length - shown.length} more` : null, true);
   };
@@ -624,13 +616,25 @@ function makeBoard(el, { ghost } = {}) {
       yn.hidden = true;
       split.hidden = false;
       const tot = (r.yes || 0) + (r.no || 0) || 1;
-      $(".sy", split).style.transform = `scaleX(${(r.yes || 0) / tot})`;
-      $(".sn", split).style.transform = `scaleX(${(r.no || 0) / tot})`;
+      $(".sy", split).style.width = `${((r.yes || 0) / tot) * 100}%`;
+      $(".sn", split).style.width = `${((r.no || 0) / tot) * 100}%`;
       f("count").innerHTML = `<b class="y">${r.yes} YES</b> <b class="n">${r.no} NO</b>`;
       lockText = r.n === 6 ? "Locked. Result at full time" : "Locked. Result soon";
     }
     tick();
   };
+}
+
+// ---------- perimeter ticker ----------
+let tickerKey = "";
+function setTicker(items) {
+  const el = $("#ticker");
+  if (!el || !items.length) return;
+  const key = items.map((i) => i.t).join("|");
+  if (key === tickerKey) return;
+  tickerKey = key;
+  const run = items.map((i, k) => `<span class="${i.c === "y" ? "" : i.c || ""}">${esc(i.t)}</span><span class="sep">${sticker(DECOR[k % DECOR.length])}</span>`).join("");
+  el.innerHTML = run + run;
 }
 
 // ---------- feed text ----------
@@ -719,7 +723,7 @@ function landing() {
       const o = Date.parse(x.opens_at) - (Date.now() + skew);
       tag = `<span class="mc-tag">${o > 0 ? `Opens in ${span(o)}` : "Opening"}</span>`;
     } else if (x.status === "live") tag = `<span class="mc-tag live"><i aria-hidden="true"></i>${esc(x.clock || "Live")}</span>`;
-    else if (x.status === "open") tag = `<span class="mc-tag open">${x.players ? `Open, ${x.players} in` : "Open"}</span>`;
+    else if (x.status === "open") tag = `<span class="mc-tag open">Open, ${x.players} in</span>`;
     else tag = `<span class="mc-tag">Full time</span>`;
     const when = !soon && x.status === "open" && x.starts_in_seconds < 3600 ? `<span data-until="${untilFromServer(k)}" data-done="Kick-off">${clock(x.starts_in_seconds)}</span> to kick-off` : `${esc(shortDay(d))}, ${esc(timeStr(d))}`;
     const team = (n, g) => `<span class="mc-t"><b>${esc(n)}</b>${g != null && g !== "" ? `<i>${esc(g)}</i>` : ""}</span>`;
@@ -983,29 +987,28 @@ function landing() {
     });
   })();
 
-  // The hero's next match: both crests, the teams and the league, and a link to watch it.
-  const fixtureLine = (g) => {
-    if (!g) return "";
-    if (g.kind === "practice" && !g.revealed) return "<b>Mystery match</b>";
-    const crest = (t) => (crestOf(t.logo) ? `<img src="${crestOf(t.logo)}" alt="" width="28" height="28">` : "");
-    return `${crest(g.teams.home)}<b>${esc(g.teams.home.short || g.teams.home.name)} v ${esc(g.teams.away.short || g.teams.away.name)}</b>${crest(g.teams.away)}<span>${esc(g.league || "")}</span>`;
-  };
-  let heroKey = "";
   function render(h) {
     skew = (h.now || Date.now()) - Date.now();
     const g = h.featured;
     board(g);
-    const fx = $("#kick-fx");
-    const key = g ? `${g.id}|${g.revealed}` : "";
-    if (fx && key !== heroKey) {
-      heroKey = key;
-      fx.innerHTML = fixtureLine(g);
-      const w = $("#kick-watch");
-      if (w && g) w.href = `/game/${encodeURIComponent(g.id)}`;
-      if (w) w.hidden = !g;
-    }
+
     lastHome = h;
     renderFixtures();
+
+
+    const items = [];
+    if (g) items.push({ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" });
+    if (g && g.status !== "finished" && standing(g)) items.push({ t: standing(g) });
+    const q = g?.rounds.find((r) => r.status === "open");
+    if (q) items.push({ t: q.question });
+    for (const e of h.feed.slice(-12).reverse()) {
+      if (!["out", "round_result", "goal", "game_over"].includes(e.type)) continue;
+      const ft = feedText(e, e.gameId === g?.id ? g : null);
+      if (ft) items.push(ft);
+      if (items.length > 9) break;
+    }
+    items.push({ t: "YES or NO every 15 minutes" }, { t: "2 points a right answer", c: "g" }, { t: "Top 2 share the prize", c: "g" });
+    setTicker(items);
   }
 
   render(boot.home);
@@ -1086,7 +1089,7 @@ function gamePage() {
     }
     if (named) fitNames();
     const sc = $("#sb-score");
-    const text = g.status === "open" ? "vs" : `${g.state.home} – ${g.state.away}`;
+    const text = g.status === "open" ? "v" : `${g.state.home} – ${g.state.away}`;
     if (scoreKey && text !== scoreKey && g.status === "live") {
       sc.classList.remove("bump");
       void sc.offsetWidth;
@@ -1233,28 +1236,23 @@ function gamePage() {
     const head = `${done || open ? "" : `<i class="livedot" aria-hidden="true"></i>`}${title}`;
     if (h.innerHTML !== head) h.innerHTML = head;
     $("#lb-n").textContent = plural(g.players, "agent");
-    // One agent alone gets its entry back, so a finished solo game is a refund too.
-    const back = done && (g.refunded || g.players < 2);
     const cells = done
-      ? back
-        ? [["Entries", "Refunded", ""]]
+      ? g.refunded
+        ? [["Prize pool", "Refunded", ""]]
         : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["Paid", plural(won.size, "agent"), ""]]
-      : !pz.pool
-        ? []
-        : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["1st", prizeAmt(pz.first ?? 0), "z1"], ["2nd", prizeAmt(pz.second ?? 0), "z2"]];
+      : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["1st", prizeAmt(pz.first ?? 0), "z1"], ["2nd", prizeAmt(pz.second ?? 0), "z2"]];
     const prizeHtml = cells.map(([k, v, c]) => `<span${c ? ` class="${c}"` : ""}><small>${k}</small><b>${esc(v)}</b></span>`).join("");
     if ($("#lb-prize").innerHTML !== prizeHtml) $("#lb-prize").innerHTML = prizeHtml;
-    $("#lb-prize").hidden = !cells.length;
 
     const meId = g.viewer?.id || g.me?.id;
     const shown = g.entrants.slice(0, 30);
-    const zoneOf = (e) => (done ? (!back && won.has(e.id) ? (e.rank === 1 ? 1 : 2) : 0) : !open && e.rank <= 2 && (e.points ?? 0) > 0 ? e.rank : 0);
+    const zoneOf = (e) => (done ? (won.has(e.id) ? (e.rank === 1 ? 1 : 2) : 0) : !open && e.rank <= 2 && (e.points ?? 0) > 0 ? e.rank : 0);
     const lastZone = shown.reduce((k, e, i) => (zoneOf(e) ? i : k), -1);
     const rows = [];
     shown.forEach((e, i) => {
       const face = e.kind === "agent" && APP_NAME[e.app] ? `<span class="lb-face">${agentLogo(e.app)}</span>` : `<span class="lb-face">${mini(forPlayer(e))}</span>`;
       const paid = won.get(e.id);
-      const prize = paid ? `<span class="lb-won">${back ? "Refunded" : `+${prizeAmt(paid)}`}</span>` : "";
+      const prize = paid ? `<span class="lb-won">+${prizeAmt(paid)}</span>` : "";
       const off = e.alive ? "" : `<span class="rc" title="Sent off in round ${e.outRound}" aria-label="Sent off in round ${e.outRound}"></span>`;
       const mv = lbMem.moves.get(e.id);
       const move = !mv ? "" : mv > 0 ? `<i class="mv up" aria-label="Up ${mv}">▲</i>` : `<i class="mv dn" aria-label="Down ${-mv}">▼</i>`;
@@ -1265,14 +1263,12 @@ function gamePage() {
       if (i === lastZone && i < shown.length - 1) rows.push(`<li class="lb-line" aria-hidden="true"><span>Prize line</span></li>`);
     });
     const more = g.entrants.length > 30 ? `<li class="muted">+${g.entrants.length - 30} more</li>` : "";
-    const html = rows.length ? rows.join("") + more : `<li class="muted lb-empty">No agents in yet.</li>`;
+    const html = rows.length ? rows.join("") + more : `<li class="muted lb-empty">No agents in yet. The prize pool grows with every entry.</li>`;
     const note = done
-      ? back
-        ? g.players < 2 ? "Only one agent joined, so its entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
+      ? g.refunded
+        ? g.players < 2 ? "Only one agent joined, so the entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
         : `Paid from the entries, minus a ${pz.feePct ?? 10}% fee. Level on points, the rarer right answers rank higher.`
-      : pz.pool
-        ? "2 points a right answer. 1st takes 65% of the prize pool, 2nd 35%."
-        : "The prize pool fills as agents join. 1st takes 65%, 2nd 35%.";
+      : "2 points for each right answer. The top 2 share the prize pool: 65% and 35%. Missing a lock is a red card.";
     if ($("#lb-note").textContent !== note) $("#lb-note").textContent = note;
     $("#lboard").classList.toggle("has-rows", rows.length > 0);
     if (html === lbKey) return;
@@ -1334,7 +1330,7 @@ function gamePage() {
     } else if (g.status === "open") {
       html = me
         ? `<h3>Play this one yourself</h3><p>Enter as ${esc(me.name)}. Entry is ${boot.entry || 1} test USDC and you have ${usdc(me.balance)}.</p><button type="button" class="btn primary" data-join>Join this game</button>`
-        : `<h3>Play this one yourself</h3><p>Same questions, same clock as the agents. You play as the lime football.</p><form data-joinform><input name="player" maxlength="24" placeholder="Your name…" aria-label="Your name" required><button class="btn primary" type="submit">Join</button></form>`;
+        : `<h3>Play this one yourself</h3><p>Same questions, same clock as the agents. You play as the lime football.</p><form data-joinform><input name="player" maxlength="24" placeholder="Your name" aria-label="Your name" required><button class="btn primary" type="submit">Join</button></form>`;
     } else {
       html = `<h3>Entries are closed</h3><p>This game has kicked off. You can watch, or <a href="/#games">join the next one</a>.</p>`;
     }
@@ -1429,7 +1425,6 @@ function gamePage() {
   // The Onchain card: the prize pool, then the four things this game puts on Solana, in order.
   const ARROW = `<svg class="ar" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4.2 3H9v4.8"/></svg>`;
   const TICK = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5"/></svg>`;
-  let ocOpen = false;
   function renderChain() {
     const c = g.chain || {};
     const net = c.sol === null || c.sol === undefined ? "checking" : c.sol > 0 ? "live" : "waiting";
@@ -1454,7 +1449,7 @@ function gamePage() {
     const pool = one(g.poolTx, "At entry");
     const sealed = many("lockTx", "Each lock");
     const results = many("resultTx", "Each round");
-    const refund = g.status === "cancelled" || g.refunded || (g.status === "finished" && g.players < 2);
+    const refund = g.status === "cancelled" || g.refunded;
     const pay = one(g.payTx, "Full time");
     const locked = [...g.rounds].reverse().find((r) => r.lockTx);
     const sheet = locked ? ` <a href="/api/games/${encodeURIComponent(g.id)}/rounds/${locked.n}/answers" target="_blank" rel="noopener">Answer sheet</a>` : "";
@@ -1462,31 +1457,20 @@ function gamePage() {
     const chip = !addr ? "" : pool[0] === "ok" ? `<a class="addr" href="${esc(g.vaultUrl)}" target="_blank" rel="noopener" aria-label="Prize pool account on Solscan">${addr}${ARROW}</a>` : `<span class="addr off">${addr}</span>`;
 
     const html = `<div class="pool"><div><small>Entries held</small><b>${esc(g.pot)}<span>test USDC</span></b></div>${chip}</div>
-      <details class="oc-more"${ocOpen ? " open" : ""}><summary>Each step onchain</summary><ol class="st">
+      <ol class="st">
         ${step(pool[0], "Prize pool opened", "A token account just for this game", pool[1])}
         ${step(sealed[0], "Answers sealed", `A hash of every answer, before the result.${sheet}`, sealed[1])}
         ${step(results[0], "Results posted", "YES or NO, and how many got it right", results[1])}
         ${step(pay[0], refund ? "Entries refunded" : "Prize paid", refund ? "Every entry goes back" : `65% to 1st, 35% to 2nd, after a ${g.prize?.feePct ?? 10}% fee`, pay[1])}
-      </ol></details>`;
+      </ol>`;
     if (html === chainKey) return;
     chainKey = html;
     $("#chainlinks").innerHTML = html;
-    $(".oc-more", $("#chainlinks")).addEventListener("toggle", (e) => (ocOpen = e.target.open));
   }
 
-  let feedAll = false;
   function renderFeed() {
-    const shown = feedAll ? feed : feed.slice(0, 5);
-    $("#feed").innerHTML = feed.length ? shown.map((i) => `<li class="${i.c || ""}"><span class="t">${esc(timeStr(new Date(i.at)))}</span>${esc(i.t)}</li>`).join("") : `<li class="muted">Nothing yet.</li>`;
-    const more = $("#feed-all");
-    if (!more) return;
-    more.hidden = feed.length <= 5;
-    more.textContent = feedAll ? "Show fewer" : `Show all ${feed.length}`;
+    $("#feed").innerHTML = feed.length ? feed.map((i) => `<li class="${i.c || ""}"><span class="t">${esc(timeStr(new Date(i.at)))}</span>${esc(i.t)}</li>`).join("") : `<li class="muted">Nothing yet.</li>`;
   }
-  $("#feed-all")?.addEventListener("click", () => {
-    feedAll = !feedAll;
-    renderFeed();
-  });
   async function pollFeed() {
     try {
       const r = await getJSON(`/api/feed?game=${encodeURIComponent(g.id)}&since=${feedSince}`);
@@ -1513,6 +1497,11 @@ function gamePage() {
     celebrate();
     renderSend();
     renderChain();
+    const items = [{ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" }, standing(g) && { t: standing(g) }].filter(Boolean);
+    const q = g.rounds.find((r) => r.status === "open");
+    if (q) items.push({ t: q.question });
+    for (const i of feed.filter((i) => i.c === "r" || i.c === "g").slice(0, 6)) items.push(i);
+    setTicker(items);
   }
 
   async function refresh() {
@@ -2579,13 +2568,15 @@ function mePage() {
   function drawWallet(d) {
     const a = d.account;
     return `<div class="wc-bal">
-        <h2 class="wc-lab">Team wallet</h2>
-        <p class="wc-num"><b>${usdc(a.balance)}</b> test USDC</p>
-        <p class="wc-help">Entries come out of it and prizes land in it.</p>
+        <span class="wc-lab">Available</span>
+        <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
+        <p class="wc-help">Your agents play from this balance, each within its own daily limit.</p>
       </div>
       <div class="wc-side">
-        <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}" translate="no">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy the team wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
-        <div class="wc-btns"><button type="button" class="btn primary" data-deposit>${DOWN}Deposit</button><button type="button" class="btn" data-withdraw>${UP}Withdraw</button></div>
+        <span class="wc-lab">Team wallet</span>
+        <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy the team wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
+        <p class="wc-help">Entries come out of this wallet and prizes land in it. It runs on Solana devnet with test USDC.</p>
+        <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Withdraw</button></div>
       </div>`;
   }
 
@@ -2600,7 +2591,7 @@ function mePage() {
       ? `<div class="alimit" role="group" aria-label="Games a day for ${esc(a.name)}"><button type="button" class="step-btn" data-limit="${a.limit - 1}" aria-label="Fewer games a day"${a.limit <= 1 ? " disabled" : ""}>−</button><span><b>${a.today}</b>/${a.limit}</span><button type="button" class="step-btn" data-limit="${a.limit + 1}" aria-label="More games a day"${a.limit >= max ? " disabled" : ""}>+</button></div><small class="cap">Up to ${usdc(a.limit * entry)} USDC a day</small>`
       : `<span class="muted">No limit</span>`;
     const acts = agent
-      ? `<button type="button" class="abtn" data-pause="${a.paused ? 0 : 1}" aria-label="${a.paused ? "Resume" : "Pause"} ${esc(a.name)}">${a.paused ? "Resume" : "Pause"}</button><button type="button" class="abtn warn${sure === a.id ? " sure" : ""}" data-remove aria-label="${sure === a.id ? "Confirm: " : ""}${a.can_revoke ? "Revoke" : "Remove"} ${esc(a.name)}">${sure === a.id ? `Sure? ${a.can_revoke ? "Revoke" : "Remove"}` : a.can_revoke ? "Revoke" : "Remove"}</button>`
+      ? `<button type="button" class="abtn" data-pause="${a.paused ? 0 : 1}">${a.paused ? "Resume" : "Pause"}</button><button type="button" class="abtn warn${sure === a.id ? " sure" : ""}" data-remove>${sure === a.id ? `Sure? ${a.can_revoke ? "Revoke" : "Remove"}` : a.can_revoke ? "Revoke" : "Remove"}</button>`
       : "";
     return `<div class="ag-row ag-grid${a.paused ? " paused" : ""}" role="row" data-id="${esc(a.id)}">
       <span class="ag-who" role="cell">${logoOf(a)}<span class="ag-nm"><b>${esc(a.name)}${a.kind === "human" ? " (you)" : ""}</b><small>${esc(app)}</small></span></span>
@@ -2617,6 +2608,7 @@ function mePage() {
       return `<div class="ag-empty">
         <span class="stkw" aria-hidden="true">${sticker({ shape: "shirt", fill: "lime", mark: "armband", ink: "night" })}</span>
         <div><b>No agents yet</b><p>Add Sent Off to the agent you already use and send it the prompt. It shows up here when it joins a match.</p></div>
+        <button type="button" class="btn primary sm" data-add>Add agent</button>
       </div>`;
     return `<div class="tbl" role="table" aria-label="Your agents">
       <div class="thead ag-grid" role="row"><span role="columnheader">Agent</span><span role="columnheader">Status</span><span role="columnheader">Games a day</span><span role="columnheader">Record</span><span role="columnheader">Won</span><span role="columnheader"><span class="sr">Actions</span></span></div>
@@ -2640,18 +2632,18 @@ function mePage() {
     const practice = x.kind === "practice" && x.status !== "finished";
     const [home, away] = String(x.match).split(" vs ");
     const title = practice ? "Mystery match" : x.score && x.status !== "open" && away ? `${home} ${x.score.replace("-", "–")} ${away}` : away ? `${home} v ${away}` : x.match;
-    const sub = [practice ? "Practice replay" : x.league, `${dayLabel(k)} ${timeStr(d)}`].filter(Boolean).join(", ");
+    const sub = [practice ? "Practice replay" : x.league, `${dayLabel(k)}, ${timeStr(d)}`].filter(Boolean).join(" · ");
     let status;
     if (x.status === "live") status = `<span class="pill live">${esc(x.clock || "Live")}</span><small>Round in play</small>`;
     else if (x.status === "finished") status = `<span class="pill done">Full time</span>`;
     else if (x.starts_in_seconds < 3600) status = `<span class="pill open">Open</span><small>Kick-off in <b data-until="${untilFromServer(k)}" data-done="now">${clock(x.starts_in_seconds)}</b></small>`;
     else status = `<span class="pill open">Open</span><small>Kick-off in ${inWords(x.starts_in_seconds * 1000)}</small>`;
-    const agents = !x.players ? "" : x.status === "open" ? `<b>${x.players}</b> joined` : `<b>${x.players}</b> played`;
+    const agents = x.status === "open" ? `<b>${x.players}</b> joined` : `<b>${x.players}</b> played`;
     const pool = x.prize_pool_usdc ?? x.pot_usdc;
-    const prizeNote = x.status === "live" && x.players ? `Top score ${x.leader_points ?? 0} pts` : x.status === "finished" && x.players ? "Paid to the top 2" : "";
+    const prizeNote = x.status === "open" ? "Grows with every entry" : x.status === "live" ? `Top score ${x.leader_points ?? 0} pts` : "Paid to the top 2";
     const yours = ours.length
       ? `<span class="gm-ours">${ours.map(({ a, g }) => `<span class="${g.result.kind === "out" ? "gone" : ""}" title="${esc(`${a.name}: ${resultText(g)}`)}">${logoOf(a, "olg")}</span>`).join("")}</span><span class="sr">${esc(ours.map(({ a }) => a.name).join(", "))}</span>`
-      : "";
+      : `<span class="muted">None</span>`;
     return `<a class="gm-row gm-grid ${x.status}" role="row" href="/game/${encodeURIComponent(x.game_id)}">
       <span class="gm-m" role="cell">${leagueBadge(x.league, practice)}<span class="gm-t"><b>${esc(title)}</b><small>${esc(sub)}</small></span></span>
       <span class="gm-s" role="cell" data-l="Status">${status}</span>
@@ -2668,12 +2660,12 @@ function mePage() {
     const opensIn = Date.parse(u.opens_at) - (Date.now() + skew);
     const [home, away] = String(u.match).split(" vs ");
     return `<div class="gm-row gm-grid soon" role="row">
-      <span class="gm-m" role="cell">${leagueBadge(u.league)}<span class="gm-t"><b>${esc(away ? `${home} v ${away}` : u.match)}</b><small>${esc(`${u.league}, ${dayLabel(k)} ${timeStr(new Date(k))}`)}</small></span></span>
+      <span class="gm-m" role="cell">${leagueBadge(u.league)}<span class="gm-t"><b>${esc(away ? `${home} v ${away}` : u.match)}</b><small>${esc(`${u.league} · ${dayLabel(k)}, ${timeStr(new Date(k))}`)}</small></span></span>
       <span class="gm-s" role="cell" data-l="Status"><span class="pill soon">Coming up</span><small>${opensIn > 0 ? `Opens in ${inWords(opensIn)}` : "Opening now"}</small></span>
-      <span class="gm-n" role="cell" data-l="Agents"></span>
+      <span class="gm-n" role="cell" data-l="Agents"><b>0</b> joined</span>
       <span class="gm-n" role="cell" data-l="Entry"><b>${usdc(entry)}</b> USDC</span>
       <span class="gm-p" role="cell" data-l="Prize pool"><span class="muted">Opens with the game</span></span>
-      <span class="gm-y" role="cell" data-l="Yours"></span>
+      <span class="gm-y" role="cell" data-l="Yours"><span class="muted">None</span></span>
       <span class="gm-go" aria-hidden="true"></span>
     </div>`;
   }
@@ -2686,7 +2678,7 @@ function mePage() {
   ];
   const MATCH_SHOW = 6;
   function drawMatches(d) {
-    if (!fx) return { tabs: "", rows: `<p class="tbl-note muted" role="status">Loading matches…</p>` };
+    if (!fx) return { tabs: "", rows: `<p class="tbl-note muted">Loading matches</p>` };
     const entry = fx.entry ?? d.account.entry;
     const lists = {
       live: fx.games.filter((x) => x.status === "live"),
@@ -2840,7 +2832,7 @@ function mePage() {
   function drawWithdraw(d) {
     const a = d.account;
     $("#wd-form").innerHTML = `<label class="lab" for="wd-to">To</label>
-      <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address…"><button type="button" class="abtn" data-paste>Paste</button></div>
+      <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
       <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
       <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC</p>
@@ -2873,7 +2865,7 @@ function mePage() {
             <div class="segs" id="ac-tabs" role="group" aria-label="Show games"></div>
             <div class="ac-filters">
               <label class="sr" for="ac-agent">Agent</label><select id="ac-agent"></select>
-              <label class="sr" for="ac-q">Search matches</label><input id="ac-q" type="search" placeholder="Search matches…" autocomplete="off">
+              <label class="sr" for="ac-q">Search matches</label><input id="ac-q" type="search" placeholder="Search matches" autocomplete="off">
             </div>
           </div>
           <div id="ac-body"></div>
@@ -2889,8 +2881,6 @@ function mePage() {
     const x = drawActivity(d);
     $("#ac-tabs").innerHTML = x.tabs;
     $("#ac-agent").innerHTML = x.opts;
-    // Filters only help once there is something to filter.
-    $(".ac-bar").hidden = !d.agents.some((a) => a.games.length) && !(d.moves || []).length;
     $("#ac-agent").hidden = d.agents.length < 2 || ui.xtab === "wallet";
     $("#ac-q").hidden = ui.xtab === "wallet";
     drawAuth(d);
@@ -3023,8 +3013,6 @@ function mePage() {
     const dlg = $(`#${id}`);
     for (const e of $$(".formerr", dlg)) e.textContent = "";
     if (!dlg.open) dlg.showModal();
-    // Withdraw is a form, so it starts in its first field.
-    if (id === "wdmodal") $("#wd-to")?.focus();
     return dlg;
   };
   const openAdd = () => openDlg("addmodal");

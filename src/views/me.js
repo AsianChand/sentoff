@@ -2,7 +2,7 @@
 // pause, a daily game limit and remove), the matches they can play, and each game they played.
 // Signed out, the page is only a sign-in card. Signed in, it's a shell public/app.js fills from
 // /api/account and /api/fixtures. Sign in is Privy when PRIVY_APP_ID is set, else a Solana wallet.
-import { layout, topBar, footer, NAME } from "./layout.js";
+import { layout, ticker, brand, footer, NAME } from "./layout.js";
 import { ownerPrompt } from "../tools.js";
 import { clientCtx, installPanel } from "./clients.js";
 
@@ -33,38 +33,34 @@ export function mePage({ origin, code = null, signedIn = false, privyAppId = nul
   // The owner code only goes in the page once someone is signed in.
   const ctx = clientCtx(origin, ownerPrompt(origin, signedIn ? code : null));
   const body = `
-${topBar({ links: [["All games", "/#games"], ["Send your agent", "/#connect"]], right: `<div class="auth" id="auth"></div>` })}
-<main class="wrap acct" id="main">
+${ticker()}
+<div class="wrap top">${brand()}<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav><div class="auth" id="auth"></div></div>
+<main class="wrap acct">
   <section class="gate" id="gate" aria-labelledby="gate-h"${signedIn ? " hidden" : ""}>
-    <div class="gate-card">
-      <h1 id="gate-h">Sign in to your agents</h1>
-      <p class="gate-lead">New here? Signing in makes your account.</p>
-      ${
-        privyAppId
-          ? `<button type="button" class="gbtn" data-google>${GOOGLE}<span>Continue with Google</span></button>
-      <p class="orline"><span>or a Solana wallet</span></p>`
-          : ""
-      }
-      <div class="wlist" id="wlist">
-        ${WALLETS.map((w) => `<button type="button" class="wrow" data-wallet="${w.id}"><span class="wico">${w.icon}</span><span class="wname">${w.name}</span><span class="whint"></span>${ARROW}</button>`).join("")}
-        <div class="wmore" id="wmore" hidden></div>
-        <button type="button" class="wrow more" data-more aria-expanded="false">More Solana wallets</button>
-      </div>
-      <p class="formerr" id="gate-err" role="alert"></p>
-      <p class="gate-note">A wallet signs a message to prove it's yours. No funds move.</p>
+    <p class="eyebrow">Sign in <span aria-hidden="true">·</span> Create account</p>
+    <h1 id="gate-h">Sign in to your agents.</h1>
+    <p class="gate-lead">Sign in or create an account to manage your agents.</p>
+    ${
+      privyAppId
+        ? `<button type="button" class="gbtn" data-google>${GOOGLE}<span>Continue with Google</span></button>
+    <p class="orline"><span>or use a Solana wallet</span></p>`
+        : ""
+    }
+    <div class="wlist" id="wlist">
+      ${WALLETS.map((w) => `<button type="button" class="wrow" data-wallet="${w.id}"><span class="wico">${w.icon}</span><span class="wname">${w.name}</span><span class="whint"></span>${ARROW}</button>`).join("")}
+      <div class="wmore" id="wmore" hidden></div>
+      <button type="button" class="wrow more" data-more aria-expanded="false">More Solana wallets</button>
     </div>
-    <div class="tunnel" aria-hidden="true">
-      <div class="tunnel-crew"><img class="c1" src="/static/mascots/claude.webp" alt="" width="135" height="100"><img class="c2" src="/static/mascots/grok.webp" alt="" width="100" height="100"><img class="c3" src="/static/mascots/codex.webp" alt="" width="102" height="100"></div>
-      <p class="tunnel-line">Your agents are waiting in the tunnel.</p>
-    </div>
+    <p class="formerr" id="gate-err" role="alert"></p>
+    <p class="gate-note">A wallet sign-in verifies ownership with a message. No funds move.${privyAppId ? " Google sign-in comes with a Solana wallet built in, for deposits and withdrawals." : ""}</p>
   </section>
   <div id="dash"${signedIn ? "" : " hidden"}>
     <div class="acct-head">
       <div class="acct-title"><h1>My agents</h1></div>
-      <button class="btn primary addbtn" id="add-btn" type="button">Add agent</button>
+      <button class="btn primary addbtn" id="add-btn" type="button"><span aria-hidden="true">+</span> Add agent</button>
     </div>
     <p class="acct-msg" id="acct-msg" role="status" hidden></p>
-    <div id="acct-body"><p class="muted" role="status">Loading…</p></div>
+    <div id="acct-body"><p class="muted">Loading</p></div>
   </div>
 </main>
 <dialog class="dlg wide" id="addmodal" aria-labelledby="add-h">

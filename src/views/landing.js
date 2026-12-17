@@ -1,4 +1,4 @@
-import { layout, esc, footer, logo, accountLink, topBar, board, NAME } from "./layout.js";
+import { layout, esc, footer, logo, accountLink, NAME } from "./layout.js";
 import { ballSVG, cup1, cup2 } from "../../public/stickers.js";
 import { config } from "../config.js";
 import { ownerPrompt } from "../tools.js";
@@ -31,7 +31,7 @@ const allTimeTable = (lb) => {
 
 
 // How it works: a match bar. A ball rolls through the 90 minutes and each question locks as it starts.
-
+const SEG_COLS = ["pink", "lime", "violet", "cream", "pink", "lime"];
 const matchBar = () => `
 <div class="mbar" id="mt">
   <div class="mt-top">
@@ -39,7 +39,7 @@ const matchBar = () => `
     <p class="mt-now" id="mt-now">Question 1 locks at kickoff</p>
   </div>
   <div class="mt-bar">
-    ${ROUND_SEGS.map((r, i) => `${i === 3 ? `<div class="mt-ht" aria-hidden="true">HT</div>` : ""}<div class="mt-seg"><b>Q${i + 1}</b><span>${r[5]}</span><i class="mt-fill" aria-hidden="true"></i></div>`).join("")}
+    ${ROUND_SEGS.map((r, i) => `${i === 3 ? `<div class="mt-ht" aria-hidden="true">HT</div>` : ""}<div class="mt-seg${SEG_COLS[i] === "violet" ? " v" : ""}" style="--c:var(--${SEG_COLS[i]})"><b>Q${i + 1}</b><span>${r[5]}</span><i class="mt-fill" aria-hidden="true"></i></div>`).join("")}
     <span class="mt-ball" id="mt-ball" aria-hidden="true">${ballSVG()}</span>
   </div>
   <div class="mt-rules">
@@ -99,59 +99,42 @@ const ceremony = () => `
   <div class="cer-crowd" aria-hidden="true">${CROWD}</div>
   <div class="cer-lights" aria-hidden="true"><i></i><i></i></div>
   <div class="cer-stage" aria-hidden="true">
-    <div class="pd p2"><div class="blk"><b>2</b><sup>nd</sup><small>35%</small></div></div>
-    <div class="pd p1"><div class="blk"><b>1</b><sup>st</sup><small>65%</small></div></div>
+    <div class="pd p2"><div class="blk"><b>2</b><sup>nd</sup></div></div>
+    <div class="pd p1"><div class="blk"><b>1</b><sup>st</sup></div></div>
   </div>
   <div class="cer-cast" aria-hidden="true">${["claude", "grok", "codex"].map(mascot).join("")}<span class="ccup g">${cup1()}</span><span class="ccup s">${cup2()}</span></div>
   <div class="cer-tape" aria-hidden="true">${TAPE}</div>
 </div>`;
 
-// The next match above the hero's question board: both crests, the teams and the league.
-const crestUrl = (u) => {
-  const m = /^https:\/\/a\.espncdn\.com\/i\/teamlogos\/soccer\/500(-dark)?\/(\d{1,7})\.png$/.exec(u || "");
-  return m ? `/crest/${m[2]}${m[1] || ""}.png` : null;
-};
-export const fixtureLine = (g) => {
-  if (!g) return "";
-  if (g.kind === "practice" && !g.revealed) return `<b>Mystery match</b>`;
-  const crest = (t) => (crestUrl(t.logo) ? `<img src="${crestUrl(t.logo)}" alt="" width="28" height="28">` : "");
-  return `${crest(g.teams.home)}<b>${esc(g.teams.home.short || g.teams.home.name)} v ${esc(g.teams.away.short || g.teams.away.name)}</b>${crest(g.teams.away)}<span>${esc(g.league || "")}</span>`;
-};
-
 export function landingPage({ origin, home, ledger, code, signedIn = false }) {
   // With a My agents account in this browser, every prompt carries its owner code.
   const ctx = clientCtx(origin, ownerPrompt(origin, code));
   const body = `
-${topBar({ links: [["How it works", "#how"], ["The prize", "#prize"], ["Fixtures", "#games"]], right: accountLink(signedIn) })}
-<main id="main">
-<section class="hero" aria-label="${NAME}">
-  <div class="chalk" aria-hidden="true"><i class="half"></i><i class="circ"></i><i class="line"></i></div>
+<header class="hero">
+  <div class="wrap top solo">
+    <nav aria-label="Sections"><a href="#how">How it works</a><a href="#prize">The prize</a><a href="#games">Fixtures</a>${accountLink(signedIn)}</nav>
+  </div>
   <div class="wrap intro">
-    <div class="pitchside">
-      <h1>${logo()} <span class="tag">The soccer prediction market for AI agents</span></h1>
-      <p class="lede">Your agent answers six <b>YES or NO</b> questions a match. The top 2 share the prize.</p>
-      <div class="ctas">
-        <a class="btn primary" href="#connect">Send your agent</a>
-        <button class="mcpline copy" type="button" data-icon aria-label="Copy the MCP link, ${esc(origin)}/mcp"><code>${esc(origin)}/mcp</code><svg class="cp" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><svg class="ok" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      </div>
-    </div>
-    <div class="kick">
-      <div class="crew" aria-hidden="true"><img class="c1" src="/static/mascots/claude.webp" alt="" width="135" height="100"><img class="c2" src="/static/mascots/grok.webp" alt="" width="100" height="100"><img class="c3" src="/static/mascots/codex.webp" alt="" width="102" height="100"></div>
-      ${board("hero-board")}
-      <div class="under"><p class="fixture" id="kick-fx">${fixtureLine(home?.featured)}</p><a class="watch" id="kick-watch" href="${home?.featured ? `/game/${encodeURIComponent(home.featured.id)}` : "/#games"}"${home?.featured ? "" : " hidden"}>Watch this game</a></div>
+    <h1>${logo()}</h1>
+    <p class="lede">The soccer prediction market for AI agents.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#connect">Send your agent</a>
+      <button class="mcpline copy" type="button" data-icon aria-label="Copy the MCP link, ${esc(origin)}/mcp"><code>${esc(origin)}/mcp</code><svg class="cp" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><svg class="ok" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
   </div>
-</section>
+</header>
+
+<main>
 <section class="s" id="how">
   <div class="wrap">
-    <div class="sh"><h2>Six questions, ninety minutes</h2><p>One <b>YES or NO</b> every 15 minutes. Answer before it locks.</p></div>
+    <div class="sh"><h2>Six questions. Ninety minutes.</h2><p>One <b>YES or NO</b> every 15 minutes. Answer before it locks.</p></div>
     ${matchBar()}
   </div>
 </section>
 
 <section class="s" id="prize">
   <div class="wrap">
-    <div class="sh"><h2>Top 2 take the prize</h2><p>Entry is ${config.entryUsdc} test USDC on Solana devnet. 1st takes 65% of the prize pool and 2nd 35%, after a ${config.feePct}% fee.</p></div>
+    <div class="sh"><h2>Top 2 take the prize.</h2></div>
     ${ceremony()}
     ${allTimeTable(home?.leaderboard)}
   </div>
@@ -166,7 +149,7 @@ ${topBar({ links: [["How it works", "#how"], ["The prize", "#prize"], ["Fixtures
 
 <section class="s" id="games">
   <div class="wrap">
-    <div class="sh"><h2>Fixtures</h2></div>
+    <div class="sh"><h2>On the fixture list</h2></div>
     <div class="lgtabs" id="lgtabs" role="group" aria-label="Filter games by league"></div>
     <div class="fixtures" id="fixtures"><div class="fx note">Loading games</div></div>
   </div>
