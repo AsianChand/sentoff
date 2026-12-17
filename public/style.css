@@ -77,10 +77,10 @@ p { margin: 0 0 12px; }
 
 /* ---- Buttons ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font: 700 15px/1 var(--display); letter-spacing: -0.01em; padding: 17px 26px; border-radius: 999px; border: 2px solid transparent; background: var(--cream); color: var(--night); text-decoration: none; cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s; }
-.btn:hover { transform: rotate(-2deg) scale(1.04); }
-.btn:active { transform: scale(0.95); }
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: translateY(0) scale(0.97); }
 .btn.primary { background: var(--lime); }
-.btn.primary:hover { box-shadow: 0 0 0 4px var(--night), 0 0 0 6px var(--lime); }
+.btn.primary:hover { box-shadow: 0 14px 34px -12px rgba(223, 240, 70, 0.6); }
 .btn.dark { background: var(--night); color: var(--lime); }
 .btn.dark:hover { box-shadow: 0 0 0 4px var(--lime); }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; transform: none; }
@@ -89,7 +89,22 @@ p { margin: 0 0 12px; }
 /* ---- Hero ---- */
 /* The hero is the first screen, less the next section's top padding and its heading line: the
    "6 questions, 90 minutes" heading sits at the bottom edge, so it's clear there is more below. */
-.hero { position: relative; overflow: hidden; min-height: calc(100svh - 148px); display: flex; flex-direction: column; }
+.hero { position: relative; overflow: hidden; isolation: isolate; min-height: calc(100svh - 148px); display: flex; flex-direction: column;
+  /* Floodlights from the two top corners of the stand. */
+  background: radial-gradient(38% 60% at 0% 0%, rgba(255, 255, 255, 0.05), transparent 72%), radial-gradient(38% 60% at 100% 0%, rgba(255, 255, 255, 0.05), transparent 72%), var(--night); }
+/* The match at night: a matte black pitch under the lights, its centre circle round the whistle "O" of the
+   logo (public/app.js sets --px/--py), fading into the dark at its edges and at the bottom of the hero. */
+.hero-pitch { position: absolute; z-index: -2; inset: 0; pointer-events: none; font-size: clamp(56px, min(12.5vw, 24svh), 190px);
+  -webkit-mask-image: radial-gradient(62% 70% at 50% 44%, #000 35%, transparent); mask-image: radial-gradient(62% 70% at 50% 44%, #000 35%, transparent); }
+.hero-pitch svg { position: absolute; left: var(--px, 50%); top: var(--py, 42%); width: 12.5em; aspect-ratio: 111 / 74; transform: translate(-50%, -50%); }
+@media (max-width: 600px) {
+  .hero-pitch { -webkit-mask-image: radial-gradient(90% 62% at 50% 44%, #000 40%, transparent); mask-image: radial-gradient(90% 62% at 50% 44%, #000 40%, transparent); }
+  .hero-pitch svg { width: 22em; }
+}
+.hero-pitch .grass { fill: #fff; opacity: 0.05; }
+.hero-pitch .mow rect { fill: #fff; opacity: 0.035; }
+.hero-pitch .lines * { fill: none; stroke: #fff; stroke-opacity: 0.13; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.hero::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(rgba(12, 12, 12, 0), var(--night)); pointer-events: none; }
 @media (max-width: 600px) { .hero { min-height: calc(100svh - 128px); } }
 
 
@@ -105,7 +120,8 @@ p { margin: 0 0 12px; }
 .hero .lede b { color: var(--cream); font-weight: 700; }
 .hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
 .hero .ctas .btn { font-size: 19px; padding: 22px 36px; }
-.hero .mcpline { height: 64px; padding: 0 24px 0 28px; }
+.hero .mcpline { height: 64px; padding: 0 24px 0 28px; background: rgba(12, 12, 12, 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-color: rgba(245, 243, 228, 0.16); }
+.hero .mcpline:hover { background: rgba(12, 12, 12, 0.7); border-color: rgba(245, 243, 228, 0.32); }
 .hero .mcpline code { font-size: 17px; }
 .hero .mcpline svg { width: 18px; height: 18px; }
 /* The MCP link beside Send your agent: the whole pill copies it. */
@@ -242,8 +258,9 @@ button.token { display: block; background: none; border: 0; padding: 0; margin: 
 /* One rhythm: 128px between sections on desktop, 96px on phones. */
 section.s { padding: 64px 0; position: relative; }
 @media (max-width: 600px) { section.s { padding: 48px 0; } }
-.sh { margin-bottom: 38px; }
-.sh p { max-width: 42em; margin: 12px 0 0; color: var(--muted); }
+/* Section headings sit on the same centre line as the hero. */
+.sh { margin-bottom: 38px; text-align: center; }
+.sh p { max-width: 42em; margin: 12px auto 0; color: var(--muted); }
 /* "6 questions [stopwatch] 90 minutes": the watch face is cut into six 15-minute slices that fill
    one by one as the hand ticks round, one per question. Reduced motion: stopped at half-time. */
 .sixq .nw { white-space: nowrap; }

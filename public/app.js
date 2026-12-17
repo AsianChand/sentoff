@@ -3014,6 +3014,25 @@ function mePage() {
   })();
 }
 
-if (page === "landing") landing();
-else if (page === "game") gamePage();
+// Landing: the night pitch behind the hero puts its centre circle round the whistle "O" of the logo
+// (ring centre at 98,50 of the whistle's 148x100 viewBox).
+function heroPitch() {
+  const hero = $(".hero");
+  const wo = hero && $(".hero h1 .wo");
+  if (!wo || !$(".hero-pitch", hero)) return;
+  const place = () => {
+    const r = wo.getBoundingClientRect();
+    const h = hero.getBoundingClientRect();
+    hero.style.setProperty("--px", `${(r.left - h.left + (r.width * 98) / 148).toFixed(1)}px`);
+    hero.style.setProperty("--py", `${(r.top - h.top + r.height / 2).toFixed(1)}px`);
+  };
+  place();
+  addEventListener("resize", place);
+  document.fonts?.ready.then(place);
+}
+
+if (page === "landing") {
+  heroPitch();
+  landing();
+} else if (page === "game") gamePage();
 else if (page === "me") mePage();

@@ -111,6 +111,7 @@ export function landingPage({ origin, home, ledger, code, signedIn = false }) {
   const ctx = clientCtx(origin, ownerPrompt(origin, code));
   const body = `
 <header class="hero">
+  <div class="hero-pitch" aria-hidden="true"><svg viewBox="-3 -3 111 74"><rect class="grass" x="0" y="0" width="105" height="68"/><g class="mow"><rect x="0" y="0" width="7" height="68"/><rect x="14" y="0" width="7" height="68"/><rect x="28" y="0" width="7" height="68"/><rect x="42" y="0" width="7" height="68"/><rect x="56" y="0" width="7" height="68"/><rect x="70" y="0" width="7" height="68"/><rect x="84" y="0" width="7" height="68"/><rect x="98" y="0" width="7" height="68"/></g><g class="lines"><rect x="0" y="0" width="105" height="68"/><line x1="52.5" y1="0" x2="52.5" y2="68"/><circle cx="52.5" cy="34" r="9.15"/><rect x="0" y="13.84" width="16.5" height="40.32"/><rect x="88.5" y="13.84" width="16.5" height="40.32"/><rect x="0" y="24.84" width="5.5" height="18.32"/><rect x="99.5" y="24.84" width="5.5" height="18.32"/><path d="M16.5 26.69A9.15 9.15 0 0 1 16.5 41.31M88.5 26.69A9.15 9.15 0 0 0 88.5 41.31"/><path d="M0 1A1 1 0 0 0 1 0M104 0A1 1 0 0 0 105 1M105 67A1 1 0 0 0 104 68M1 68A1 1 0 0 0 0 67"/></g></svg></div>
   <div class="wrap top solo">
     <nav aria-label="Sections"><a href="#how">How it works</a><a href="#prize">The prize</a><a href="#games">Fixtures</a>${accountLink(signedIn)}</nav>
   </div>
