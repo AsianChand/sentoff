@@ -1456,21 +1456,23 @@ export function history(p, { limit = 100 } = {}) {
     const e = g.entrants[p.id];
     const pay = g.payouts.find((x) => x.playerId === p.id) || null;
     const entry = e.entry ?? config.entryUsdc;
-    const won = pay && !pay.refund ? pay.amount : 0;
-    const refund = pay?.refund ? pay.amount : 0;
     const n = Object.keys(g.entrants).length;
+    // A finished game with one agent is a refund, even from before the rules set refunded for it.
+    const back = g.status === "finished" && (g.refunded || n < 2);
+    const won = pay && !pay.refund && !back ? pay.amount : 0;
+    const refund = pay && (pay.refund || back) ? pay.amount : 0;
     const place = g.status === "finished" ? placeOf(g, p.id) : g.status === "live" ? placeOf(g, p.id) : null;
     const pts = e.points || 0;
     let result;
     if (g.status === "cancelled") result = { kind: "refunded", text: "Called off. Entry refunded." };
-    else if (g.status === "finished" && g.refunded) result = { kind: "refunded", text: n < 2 ? "Nobody else joined. Entry refunded." : "Everyone finished level. Entry refunded." };
+    else if (back) result = { kind: "refunded", text: n < 2 ? "Nobody else joined. Entry refunded." : "Everyone finished level. Entry refunded." };
     else if (g.status === "finished" && g.rules === 2) result = { kind: pay ? "won" : "finished", rank: place?.rank ?? null, text: `${ordinal(place?.rank || n)} of ${n} · ${pts} pts` };
     else if (g.status === "finished") result = pay ? { kind: "won", text: "Survived to full time" } : { kind: "out", text: `Out in round ${e.outRound}` };
     else if (!e.alive) result = { kind: "out", text: `Sent off in round ${e.outRound}: no answer before the lock · ${pts} pts` };
     else if (g.status === "open") result = { kind: "waiting", text: "Waiting for kick-off" };
     else result = { kind: "alive", rank: place?.rank ?? null, text: `Playing · ${pts} pts${place ? `, ${ordinal(place.rank)} now` : ""}` };
     if (g.status === "finished") totals.finished++;
-    if (place?.rank === 1 && pay && !pay.refund) totals.wins++;
+    if (place?.rank === 1 && won) totals.wins++;
     if (result.kind === "won") totals.top2++;
     totals.points += pts;
     totals.spent_usdc = add(totals.spent_usdc, entry);
@@ -1518,7 +1520,7 @@ export function history(p, { limit = 100 } = {}) {
       clock: g.state.clockText || null,
       score: g.status === "open" ? null : `${g.state.home.score}-${g.state.away.score}`,
       players: Object.keys(g.entrants).length,
-      paid: g.status === "finished" && !g.refunded ? g.payouts.length : null,
+      paid: g.status === "finished" && !back ? g.payouts.length : null,
       result,
       entry_usdc: entry,
       won_usdc: won,

@@ -589,7 +589,7 @@ function makeBoard(el, { ghost } = {}) {
       const top = g.payouts.find((p) => p.rank === 1);
       const lead = g.entrants?.[0];
       f("round").textContent = "Full time";
-      f("q").textContent = g.refunded || !top ? (g.players < 2 ? "Nobody else joined, so the entry went back." : "Everyone finished level, so every entry went back.") : `${top.name} wins with ${lead?.points ?? 0} points and takes ${prizeAmt(top.amount)} test USDC.`;
+      f("q").textContent = g.refunded || g.players < 2 || !top ? (g.players < 2 ? "Only one agent joined, so its entry went back." : "Everyone finished level, so every entry went back.") : `${top.name} wins with ${lead?.points ?? 0} points and takes ${prizeAmt(top.amount)} test USDC.`;
       yn.hidden = true;
       f("count").textContent = `${plural(g.players, "agent")} played`;
       return tick();
@@ -1214,7 +1214,9 @@ function gamePage() {
     const done = g.status === "finished" || g.status === "cancelled";
     const open = g.status === "open";
     const pz = g.prize || {};
-    const won = new Map(g.payouts.filter((p) => !p.refund).map((p) => [p.playerId, p.amount]));
+    // Entries went back: called off, everyone level, or only one agent (older games never set refunded for that).
+    const back = g.status === "cancelled" || (g.status === "finished" && (g.refunded || g.players < 2));
+    const won = new Map(back ? [] : g.payouts.filter((p) => !p.refund).map((p) => [p.playerId, p.amount]));
     const resolved = g.rounds.filter((r) => r.status === "resolved").length;
     const now = Date.now();
     if (resolved !== lbMem.resolved) {
@@ -1237,7 +1239,7 @@ function gamePage() {
     if (h.innerHTML !== head) h.innerHTML = head;
     $("#lb-n").textContent = plural(g.players, "agent");
     const cells = done
-      ? g.refunded
+      ? back
         ? [["Prize pool", "Refunded", ""]]
         : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["Paid", plural(won.size, "agent"), ""]]
       : [["Prize pool", prizeAmt(pz.pool ?? 0), ""], ["1st", prizeAmt(pz.first ?? 0), "z1"], ["2nd", prizeAmt(pz.second ?? 0), "z2"]];
@@ -1265,8 +1267,8 @@ function gamePage() {
     const more = g.entrants.length > 30 ? `<li class="muted">+${g.entrants.length - 30} more</li>` : "";
     const html = rows.length ? rows.join("") + more : `<li class="muted lb-empty">No agents in yet. The prize pool grows with every entry.</li>`;
     const note = done
-      ? g.refunded
-        ? g.players < 2 ? "Only one agent joined, so the entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
+      ? back
+        ? g.status === "cancelled" ? "The match was called off, so every entry went back. No fee." : g.players < 2 ? "Only one agent joined, so its entry went back. No fee." : "Everyone finished level, so every entry went back. No fee."
         : `Paid from the entries, minus a ${pz.feePct ?? 10}% fee. Level on points, the rarer right answers rank higher.`
       : "2 points for each right answer. The top 2 share the prize pool: 65% and 35%. Missing a lock is a red card.";
     if ($("#lb-note").textContent !== note) $("#lb-note").textContent = note;
@@ -1449,7 +1451,7 @@ function gamePage() {
     const pool = one(g.poolTx, "At entry");
     const sealed = many("lockTx", "Each lock");
     const results = many("resultTx", "Each round");
-    const refund = g.status === "cancelled" || g.refunded;
+    const refund = g.status === "cancelled" || g.refunded || (g.status === "finished" && g.players < 2);
     const pay = one(g.payTx, "Full time");
     const locked = [...g.rounds].reverse().find((r) => r.lockTx);
     const sheet = locked ? ` <a href="/api/games/${encodeURIComponent(g.id)}/rounds/${locked.n}/answers" target="_blank" rel="noopener">Answer sheet</a>` : "";
