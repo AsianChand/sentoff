@@ -18,7 +18,7 @@ ${ticker(scores)}
 <div class="scorebar">
   <div class="wrap">
     <div class="team home" id="sb-home"><span class="kit" aria-hidden="true">${sticker(KITS.home)}</span>${teamName(game.teams.home)}</div>
-    <div class="mid"><div class="score" id="sb-score">${game.state.home} – ${game.state.away}</div><div class="clock" id="sb-clock">${esc(game.state.clock || "")}</div><div class="lg" id="sb-league">${esc(game.league || "")}</div></div>
+    <div class="mid"><div class="score${game.status === "open" ? " pre" : ""}" id="sb-score">${game.status === "open" ? "vs" : `${game.state.home} – ${game.state.away}`}</div><div class="clock" id="sb-clock">${esc(game.state.clock || "")}</div><div class="lg" id="sb-league">${esc(game.league || "")}</div></div>
     <div class="team away" id="sb-away">${teamName(game.teams.away)}<span class="kit" aria-hidden="true">${sticker(KITS.away)}</span></div>
   </div>
 </div>

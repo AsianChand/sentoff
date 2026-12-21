@@ -1099,7 +1099,7 @@ function gamePage() {
     }
     if (named) fitNames();
     const sc = $("#sb-score");
-    const text = g.status === "open" ? "v" : `${g.state.home} – ${g.state.away}`;
+    const text = g.status === "open" ? "vs" : `${g.state.home} – ${g.state.away}`;
     if (scoreKey && text !== scoreKey && g.status === "live") {
       sc.classList.remove("bump");
       void sc.offsetWidth;
@@ -1107,6 +1107,7 @@ function gamePage() {
     }
     scoreKey = text;
     sc.textContent = text;
+    sc.classList.toggle("pre", g.status === "open");
     const c = $("#sb-clock");
     if (g.status === "open") c.innerHTML = `Kick-off in <span data-until="${untilFromServer(g.kickoff)}" data-done="a moment">${clock((g.kickoff - g.now) / 1000)}</span>`;
     else c.textContent = g.status === "finished" ? "Full time" : g.status === "cancelled" ? "Called off" : g.state.clock || "Live";
