@@ -10,9 +10,9 @@ export const KITS = {
   away: { shape: "shirt", fill: "violet", mark: "none" },
 };
 
-export function gamePage({ origin, game, me, chain, code, signedIn = false }) {
+export function gamePage({ origin, game, me, chain, code, signedIn = false, scores = [] }) {
   const body = `
-${ticker()}
+${ticker(scores)}
 <div class="wrap top">${brand()}<nav aria-label="Pages">${signedIn ? "" : `<a href="/#games">All games</a><a href="/#connect">Send your agent</a>`}${accountLink(signedIn)}</nav></div>
 <h1 class="sr">${esc(title(game))}</h1>
 <div class="scorebar">
@@ -59,8 +59,8 @@ ${footer({ signedIn })}`;
   });
 }
 
-export function notFoundPage({ origin }) {
-  const body = `${ticker()}
+export function notFoundPage({ origin, scores = [] }) {
+  const body = `${ticker(scores)}
 <div class="wrap top">${brand()}</div>
 <main class="wrap lost">${stk(RED_CARD)}<h1>That game has left the stadium</h1><p>Old games are cleared after a while. Pick a game that's on now.</p><p><a class="btn primary" href="/#games">See the games</a></p></main>
 ${footer()}`;

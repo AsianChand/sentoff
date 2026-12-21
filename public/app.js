@@ -1,5 +1,6 @@
 import { sticker, forPlayer, DECOR, RED_CARD, ballSVG, cup1, cup2 } from "./stickers.js";
 import { agentLogo } from "./agent-logos.js";
+import { tickerRun, tickerShape, kickoffLabel } from "./ticker.js";
 
 const NAME = "Sent Off";
 
@@ -229,7 +230,6 @@ const crestOf = (u) => {
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const topPts = (g) => g.entrants?.[0]?.points ?? g.leader_points ?? 0;
-const standing = (g) => (!g.players ? (g.status === "open" ? "Open to join" : null) : g.status === "open" ? `${plural(g.players, "agent")} in` : `${plural(g.players, "agent")} playing, top score ${topPts(g)} pts`);
 const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
@@ -626,16 +626,38 @@ function makeBoard(el, { ghost } = {}) {
   };
 }
 
-// ---------- perimeter ticker ----------
-let tickerKey = "";
-function setTicker(items) {
+// ---------- top ticker: real scores ----------
+// The server draws it (kick-off times in UTC); here it's redrawn in local time, then every minute the
+// scores and clocks update in place so the scroll never jumps. A match starting or ending redraws it.
+const TICKER_SPEED = 30; // px a second
+function scoresTicker() {
   const el = $("#ticker");
-  if (!el || !items.length) return;
-  const key = items.map((i) => i.t).join("|");
-  if (key === tickerKey) return;
-  tickerKey = key;
-  const run = items.map((i, k) => `<span class="${i.c === "y" ? "" : i.c || ""}">${esc(i.t)}</span><span class="sep">${sticker(DECOR[k % DECOR.length])}</span>`).join("");
-  el.innerHTML = run + run;
+  if (!el) return;
+  let shape = null;
+  const draw = (scores) => {
+    const next = tickerShape(scores);
+    if (next === shape) {
+      for (const i of scores) {
+        for (const b of el.querySelectorAll(`[data-s="${CSS.escape(i.id)}"]`)) b.textContent = `${i.hs}–${i.as}`;
+        for (const m of el.querySelectorAll(`[data-m="${CSS.escape(i.id)}"]`)) m.textContent = i.min;
+      }
+      return;
+    }
+    shape = next;
+    const run = tickerRun(scores, (iso) => kickoffLabel(iso));
+    el.innerHTML = run + run;
+    el.style.animationDuration = `${Math.max(30, Math.round(el.scrollWidth / 2 / TICKER_SPEED))}s`;
+  };
+  try {
+    draw(JSON.parse(el.dataset.scores || "[]"));
+  } catch {}
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch("/api/scores", { cache: "no-store" });
+      if (r.ok) draw((await r.json()).scores || []);
+    } catch {}
+  }, 60_000);
 }
 
 // ---------- feed text ----------
@@ -997,19 +1019,6 @@ function landing() {
     renderFixtures();
 
 
-    const items = [];
-    if (g) items.push({ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" });
-    if (g && g.status !== "finished" && standing(g)) items.push({ t: standing(g) });
-    const q = g?.rounds.find((r) => r.status === "open");
-    if (q) items.push({ t: q.question });
-    for (const e of h.feed.slice(-12).reverse()) {
-      if (!["out", "round_result", "goal", "game_over"].includes(e.type)) continue;
-      const ft = feedText(e, e.gameId === g?.id ? g : null);
-      if (ft) items.push(ft);
-      if (items.length > 9) break;
-    }
-    items.push({ t: "YES or NO every 15 minutes" }, { t: "2 points a right answer", c: "g" }, { t: "Top 2 share the prize", c: "g" });
-    setTicker(items);
   }
 
   render(boot.home);
@@ -1500,11 +1509,6 @@ function gamePage() {
     celebrate();
     renderSend();
     renderChain();
-    const items = [{ t: `${gameTitle(g)}  ${g.status === "open" ? "kicks off soon" : `${g.state.home}–${g.state.away}  ${g.state.clock || ""}`}`, c: "g" }, standing(g) && { t: standing(g) }].filter(Boolean);
-    const q = g.rounds.find((r) => r.status === "open");
-    if (q) items.push({ t: q.question });
-    for (const i of feed.filter((i) => i.c === "r" || i.c === "g").slice(0, 6)) items.push(i);
-    setTicker(items);
   }
 
   async function refresh() {
@@ -3032,6 +3036,7 @@ function heroPitch() {
   document.fonts?.ready.then(place);
 }
 
+scoresTicker();
 if (page === "landing") {
   heroPitch();
   landing();

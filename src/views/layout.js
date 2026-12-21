@@ -1,5 +1,6 @@
 // Shared page shell and the pieces every page uses (pitch, LED board, perimeter ticker, the stadium footer).
 import { sticker, ballSVG, DECOR, KEEPER, whistleO, cardGlyph, markSVG } from "../../public/stickers.js";
+import { tickerRun, kickoffLabel } from "../../public/ticker.js";
 
 export const NAME = "Sent Off";
 export const SLUG = "sentoff";
@@ -50,17 +51,11 @@ ${body}
 </html>`;
 }
 
-const TICKER = [
-  [NAME, ""],
-  ["YES or NO every 15 minutes", ""],
-  ["2 points a right answer", "g"],
-  ["Late is a red card", "r"],
-  ["Top 2 share the prize", "g"],
-];
 export const sep = (i) => `<span class="sep">${sticker(DECOR[i % DECOR.length])}</span>`;
-export function ticker() {
-  const run = TICKER.map(([t, c], i) => `<span class="${c}">${esc(t)}</span>${sep(i)}`).join("");
-  return `<div class="perimeter" aria-hidden="true"><div class="track" id="ticker">${run}${run}</div></div>`;
+// The top ticker: real scores from src/scores.js (the page's script redraws kick-off times in local time).
+export function ticker(scores = []) {
+  const run = tickerRun(scores, (iso) => kickoffLabel(iso, "UTC"));
+  return `<div class="perimeter" aria-hidden="true"><div class="track" id="ticker" data-scores="${esc(JSON.stringify(scores))}">${run}${run}</div></div>`;
 }
 
 // My agents is behind sign-in: until then the top bar and footer offer Sign in instead.
@@ -93,8 +88,9 @@ const ZONES = [
 ];
 const FOOT_NAV = [["How it works", "/#how"], ["The prize", "/#prize"], ["Fixtures", "/#games"]];
 const FOOT_AGENT = [["SKILL.md", "/SKILL.md"], ["llms.txt", "/llms.txt"], ["MCP card", "/.well-known/mcp/server-card.json"]];
+// Signed in, the footer drops the card display in the stands.
 export const footer = ({ pens = true, signedIn = false } = {}) => `<footer class="ft">
-  <div class="stands" aria-hidden="true"><div class="crowd" id="crowd"></div></div>
+  ${signedIn ? "" : `<div class="stands" aria-hidden="true"><div class="crowd" id="crowd"></div></div>`}
   ${pens ? `<div class="ftpitch">
     <section class="pens wrap" id="pens" aria-label="Penalties">
       <div class="goalwrap">

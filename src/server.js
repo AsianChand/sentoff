@@ -16,6 +16,7 @@ import { mePage } from "./views/me.js";
 import { markSVG } from "../public/stickers.js";
 import { privyWallet } from "./privy.js";
 import QRCode from "qrcode";
+import { tickerScores, freshScores } from "./scores.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -199,9 +200,9 @@ app.get("/watch", (req, res) => {
 
 app.get("/game/:id", (req, res) => {
   const g = gameOf(req.params.id);
-  if (!engine.isShown(g)) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+  if (!engine.isShown(g)) return res.status(404).type("html").send(notFoundPage({ origin: originOf(req), scores: tickerScores() }));
   const me = viewerOf(req);
-  res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet }));
+  res.set("Cache-Control", "private, no-store").type("html").send(gamePage({ origin: originOf(req), game: engine.publicGame(g, { viewer: me }), me: meOf(me), chain: chain.summary(), code: accountFor(req)?.code || null, signedIn: !!accountFor(req)?.ownerWallet, scores: tickerScores() }));
 });
 
 // A player's own record: games, answers, transfers. Opened with the dashboard link's view-only key,
@@ -209,7 +210,7 @@ app.get("/game/:id", (req, res) => {
 // or the browser's own player cookie.
 app.get("/me", (req, res) => {
   const acct = accountFor(req);
-  res.set("Cache-Control", "private, no-store").type("html").send(mePage({ origin: originOf(req), code: acct?.code || null, signedIn: !!acct?.ownerWallet, privyAppId: config.privyAppId }));
+  res.set("Cache-Control", "private, no-store").type("html").send(mePage({ origin: originOf(req), code: acct?.code || null, signedIn: !!acct?.ownerWallet, privyAppId: config.privyAppId, scores: tickerScores() }));
 });
 
 app.get("/SKILL.md", (req, res) => res.type("text/markdown; charset=utf-8").send(skillMarkdown(originOf(req))));
@@ -257,6 +258,9 @@ app.get("/api/home", (req, res) => res.set("Cache-Control", "no-store").json(hom
 
 // The matches My agents lists: live and open games with their entrants and prize pool, then what's coming up.
 app.get("/api/fixtures", (req, res) => res.set("Cache-Control", "no-store").json({ now: Date.now(), entry: config.entryUsdc, open_hours: config.liveOpenHours, games: engine.listGames(), upcoming: engine.upcomingFixtures() }));
+
+// Real scores for the top ticker: live matches, what kicks off next, the latest results.
+app.get("/api/scores", async (req, res) => res.set("Cache-Control", "no-store").json({ now: Date.now(), scores: await freshScores() }));
 
 app.get("/api/live/:id", (req, res) => {
   const g = gameOf(req.params.id);
@@ -601,7 +605,7 @@ app.get("/favicon.ico", (req, res) => res.redirect(301, "/icon.svg"));
 
 app.use((req, res) => {
   if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Not found." });
-  res.status(404).type("html").send(notFoundPage({ origin: originOf(req) }));
+  res.status(404).type("html").send(notFoundPage({ origin: originOf(req), scores: tickerScores() }));
 });
 
 // Anything that slips through (bad JSON bodies included) gets a plain answer, never a stack trace.
@@ -617,6 +621,7 @@ app.use((err, req, res, next) => {
 
 const server = app.listen(config.port, "0.0.0.0", () => {
   engine.start();
+  freshScores();
   chain.start();
   console.log(`[sentoff] ${config.publicUrl} (port ${config.port}) MCP /mcp, devnet server wallet ${chain.server.publicKey.toBase58()}, mint ${chain.mint.toBase58()}`);
 });

@@ -54,6 +54,16 @@ p { margin: 0 0 12px; }
 .perimeter .sep { width: 17px; display: block; }
 .perimeter .r { color: var(--red); }
 .perimeter .g { color: var(--cream); }
+/* Real scores: teams cream, live scores and clocks neon, results and the "v" quieter */
+.perimeter .tk { display: inline-flex; align-items: center; gap: 0.55em; }
+.perimeter .tk b, .perimeter .tk i { font-weight: 400; font-style: normal; }
+.perimeter .tk-n { color: var(--cream); }
+.perimeter .tk-s, .perimeter .tk-m, .perimeter .pre .tk-t { color: var(--lime); }
+.perimeter .tk-t, .perimeter .tk-v { color: rgba(245, 243, 228, 0.45); }
+.perimeter .ft .tk-s { color: var(--cream); }
+.perimeter .tk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px rgba(255, 59, 47, 0.8); animation: tkpulse 1.4s ease-in-out infinite; }
+@keyframes tkpulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .perimeter .tk-dot { animation: none; } }
 @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 /* ---- Top bar ---- */

@@ -29,11 +29,11 @@ const WALLETS = [
 ];
 const X = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 
-export function mePage({ origin, code = null, signedIn = false, privyAppId = null }) {
+export function mePage({ origin, code = null, signedIn = false, privyAppId = null, scores = [] }) {
   // The owner code only goes in the page once someone is signed in.
   const ctx = clientCtx(origin, ownerPrompt(origin, signedIn ? code : null));
   const body = `
-${ticker()}
+${ticker(scores)}
 <div class="wrap top">${brand()}${signedIn ? "" : `<nav aria-label="Pages"><a href="/#games">All games</a><a href="/#connect">Send your agent</a></nav>`}<div class="auth" id="auth"></div></div>
 <main class="wrap acct">
   <section class="gate" id="gate" aria-labelledby="gate-h"${signedIn ? " hidden" : ""}>
