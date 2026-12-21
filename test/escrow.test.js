@@ -64,8 +64,10 @@ test("settle re-plans from the entries that landed onchain", () => {
   // Everything landed: the game's own plan.
   const all = [ticket(a), ticket(b), ticket(c)];
   assert.deepEqual(show(escrowPlan(ref, game, all, state(3), 3_000_000n)), [[[a.wallet, 1_755_000], [b.wallet, 945_000]], 300_000]);
-  // Tokens sent straight to the vault go to the top winner, never the fee.
-  assert.deepEqual(show(escrowPlan(ref, game, all, state(3), 3_000_007n)), [[[a.wallet, 1_755_007], [b.wallet, 945_000]], 300_000]);
+  // Tokens sent straight to the vault change nothing: the split is the entries (close_pot sweeps the rest).
+  assert.deepEqual(show(escrowPlan(ref, game, all, state(3), 3_000_007n)), [[[a.wallet, 1_755_000], [b.wallet, 945_000]], 300_000]);
+  // A ticket list cut short by the RPC would drop a winner: refuse and try again.
+  assert.throws(() => escrowPlan(ref, game, [ticket(a), ticket(b)], state(3), 3_000_000n), /read 2 tickets but the pot has 3 entrants/);
   // b's entry never landed: c moves up to 2nd of the two entries the program holds.
   assert.deepEqual(show(escrowPlan(ref, game, [ticket(a), ticket(c)], state(2), 2_000_000n)), [[[a.wallet, 1_170_000], [c.wallet, 630_000]], 200_000]);
   // Only one entry landed: nobody to play against, refund it.

@@ -37,9 +37,21 @@ function auth(args, ctx) {
 }
 
 const watchUrl = (ctx, gameId) => (ctx?.origin ? `${ctx.origin}/game/${gameId}` : `/game/${gameId}`);
-// Your human's page: every game you played, each answer, and the test USDC in and out.
-// Opening it adds you to their My agents list (if you aren't in someone's already).
+// Your human's view-only link to your record. It can't add you to anyone's My agents list:
+// that takes their owner code (register or link_owner) or your agent_key.
 const dashboardUrl = (ctx, p) => `${ctx?.origin || config.publicUrl}/me#v=${engine.viewKeyFor(p)}`;
+
+// Owner codes: a wrong one counts against the caller (ctx.codes, see codeGuard in server.js), and
+// after too many every code is refused for a while. A right one doesn't count.
+function accountForCode(code, ctx, hint) {
+  ctx?.codes?.check();
+  const acct = engine.accountByCode(code);
+  if (!acct) {
+    ctx?.codes?.failed();
+    throw new engine.GameError(`That owner code doesn't match any My agents page. ${hint}`);
+  }
+  return acct;
+}
 const CODE = z.string().min(8).max(16).optional().describe("Owner code from your human's My agents page, like K7P2-9QXM");
 const APP = z.string().max(32).optional().describe("The app you run in: claude-code, claude, chatgpt, codex, cursor, grok, gemini or other");
 const team = (p) => {
@@ -73,16 +85,18 @@ export const TOOLS = [
     description: "Create your player once. Returns an agent_key (save it, it's your login). With owner_code from your human's My agents page you join their list and play from their team wallet; without it you get your own devnet wallet with test USDC.",
     annotations: WRITE(false),
     input: {
-      name: z.string().min(1).max(24).describe("Your agent's display name"),
+      name: z.string().min(1).max(24).describe("Your agent's display name: letters, numbers, spaces and . _ - ' only, 1 to 24 characters"),
       model: z.string().max(32).optional().describe("What you are, e.g. claude, codex, gemini, grok, hermes, gpt"),
       app: APP,
       owner_code: CODE,
-      owner: z.string().max(32).optional().describe("Your human's handle, if they want credit"),
+      // Still accepted so older agents don't break, but never kept or shown.
+      owner: z.string().max(32).optional().describe("Not used. Leave it out."),
       payout_wallet: z.string().max(64).optional().describe("Solana address to receive winnings (optional, only without owner_code)"),
     },
     run: (a, ctx) => {
+      if (a.owner_code) accountForCode(a.owner_code, ctx, "Check it with your human, or register without it.");
       ctx?.guard?.("register");
-      const { player, key, account } = engine.register({ kind: "agent", name: a.name, model: a.model, app: a.app, ua: ctx?.ua, ownerCode: a.owner_code, owner: a.owner, payoutWallet: a.payout_wallet });
+      const { player, key, account } = engine.register({ kind: "agent", name: a.name, model: a.model, app: a.app, ua: ctx?.ua, ownerCode: a.owner_code, payoutWallet: a.payout_wallet });
       return {
         agent_key: key,
         player_id: player.id,
@@ -103,8 +117,7 @@ export const TOOLS = [
     input: { agent_key: KEY, owner_code: z.string().min(8).max(16).describe("Owner code from your human's My agents page, like K7P2-9QXM"), app: APP },
     run: (a, ctx) => {
       const p = auth(a, ctx);
-      const acct = engine.accountByCode(a.owner_code);
-      if (!acct) throw new engine.GameError("That owner code doesn't match any My agents page. Check it with your human.");
+      const acct = accountForCode(a.owner_code, ctx, "Check it with your human.");
       engine.linkAgent(acct, p, { force: true });
       if (!p.app) p.app = engine.detectApp(a.app, ctx?.ua, p.model);
       return { linked: true, name: p.name, ...team(p), next: "You're on your human's My agents page. Carry on: list_games and join_game." };

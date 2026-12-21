@@ -1,6 +1,6 @@
 // HTTP server: pages, the live JSON the pages poll, the MCP endpoint and its plain-HTTP mirror.
 import path from "node:path";
-import { createPublicKey, verify as cryptoVerify } from "node:crypto";
+import { createPublicKey, verify as cryptoVerify, randomBytes } from "node:crypto";
 import express from "express";
 import compression from "compression";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -100,6 +100,31 @@ const registerGuard = (ip) => () => {
   if (!allow("register", ip, 30, 3600_000)) throw new engine.GameError("Too many new players from this address. Reuse the agent_key you already have.");
 };
 
+// One client for rate limits: an IPv4 address, or an IPv6 /64 (one home or server holds a whole /64).
+function clientOf(ip) {
+  const s = String(ip || "").replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
+  if (!s.includes(":")) return s;
+  const [head, tail] = s.split("%")[0].split("::");
+  const a = head ? head.split(":") : [];
+  const b = tail ? tail.split(":") : [];
+  const groups = [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
+  return `${groups.slice(0, 4).map((h) => (parseInt(h, 16) || 0).toString(16)).join(":")}::/64`;
+}
+// Owner codes: at most 10 wrong ones an hour per client and 3000 an hour across everyone. Past that,
+// every code is refused (right ones too) until the hour clears, so codes can't be guessed.
+const recentHits = (k) => (hits.get(k) || []).filter((t) => Date.now() - t < 3600_000);
+const codeGuard = (ip) => {
+  const mine = `code-fail:${clientOf(ip)}`;
+  return {
+    check() {
+      if (recentHits(mine).length >= 10 || recentHits("code-fail:*").length >= 3000) throw new engine.GameError("Too many wrong owner codes lately, so owner codes are paused for up to an hour. Check the code with your human and try again later.");
+    },
+    failed() {
+      for (const k of [mine, "code-fail:*"]) hits.set(k, [...recentHits(k), Date.now()]);
+    },
+  };
+};
+
 const COOKIE = "las_h";
 function cookieKey(req) {
   const m = (req.headers.cookie || "").match(/(?:^|;\s*)las_h=([^;]+)/);
@@ -108,8 +133,27 @@ function cookieKey(req) {
 const viewerOf = (req) => engine.playerByKey(cookieKey(req));
 const meOf = (p) => (p ? { id: p.id, name: p.name, balance: p.balance, payoutWallet: p.payoutWallet || null } : null);
 
-// A wallet proves it's yours by signing this (Solflare, Phantom or any Solana wallet).
-export const walletMessage = (playerId, address) => `Sent Off\nSend winnings for player ${playerId} to ${address} on Solana devnet.`;
+// A wallet proves it's yours by signing a Sign In With Solana message we issue (Solflare, Phantom or
+// any Solana wallet). The format names our site, so the wallet can warn when another site asks.
+const siwsMessage = (req, address, statement, nonce) => {
+  const origin = originOf(req);
+  return `${new URL(origin).host} wants you to sign in with your Solana account:\n${address}\n\n${statement}\n\nURI: ${origin}\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+};
+// One message at a time per account (or browser player), good for 5 minutes and used once.
+// The signature is checked against exactly the text we issued.
+const walletNonces = new Map();
+function issueMessage(req, id, address, statement) {
+  const message = siwsMessage(req, address, statement, randomBytes(12).toString("hex"));
+  walletNonces.set(id, { address, message, expires: Date.now() + 5 * 60_000 });
+  return message;
+}
+function issuedMessage(id, address) {
+  const n = walletNonces.get(id);
+  return n && n.address === address && n.expires >= Date.now() ? n.message : null;
+}
+setInterval(() => {
+  for (const [id, n] of walletNonces) if (n.expires < Date.now()) walletNonces.delete(id);
+}, 10 * 60_000).unref();
 function signedBy(address, message, signatureB64) {
   try {
     const raw = Buffer.from(new chain.PublicKey(address).toBytes());
@@ -119,11 +163,16 @@ function signedBy(address, message, signatureB64) {
     return false;
   }
 }
-function setCookie(req, res, key, name = COOKIE) {
-  res.append("Set-Cookie", `${name}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.secure ? "; Secure" : ""}`);
+// Secure whenever the site is public, even if the proxy in front didn't say https.
+const secure = (req) => (req.secure || isPublic ? "; Secure" : "");
+function setCookie(req, res, key, name = COOKIE, maxAge = 31536000) {
+  res.append("Set-Cookie", `${name}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req)}`);
 }
-// My agents: the browser's account, also in an HttpOnly cookie. No sign-up.
+const clearCookie = (req, res, name) => res.append("Set-Cookie", `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`);
+// My agents: the browser's account, also in an HttpOnly cookie. No sign-up. The server ends a
+// token after 30 days (engine.TOKEN_MS), and the cookie goes at the same time.
 const ACCT = "so_a";
+const ACCT_AGE = engine.TOKEN_MS / 1000;
 const tokenOf = (req) => {
   const m = (req.headers.cookie || "").match(/(?:^|;\s*)so_a=([^;]+)/);
   return m ? decodeURIComponent(m[1]) : null;
@@ -132,10 +181,6 @@ const accountFor = (req) => {
   const t = tokenOf(req);
   return t ? engine.accountByToken(t) : null;
 };
-export const ownerWalletMessage = (accountId, address, nonce, expires) =>
-  `sentoff.fun wants you to open My agents with your Solana wallet.\n\nWallet: ${address}\nAccount: ${accountId}\nNetwork: Solana devnet\nNonce: ${nonce}\nExpires: ${new Date(expires).toISOString()}`;
-// One sign-in message at a time per account, good for 5 minutes and used once.
-const walletNonces = new Map();
 function sameSite(req, res, next) {
   const from = req.get("origin");
   let ok = !from;
@@ -396,21 +441,23 @@ app.post("/api/account", sameSite, limit("acct", 60, 3600_000), express.json({ l
     if (!allow("acct-new", req.ip, 20, 3600_000)) return res.status(429).json({ error: "Too many new accounts from this address. Try again later." });
     const made = engine.createAccount();
     acct = made.account;
-    setCookie(req, res, made.token, ACCT);
+    setCookie(req, res, made.token, ACCT, ACCT_AGE);
   }
   const human = viewerOf(req);
   if (human && !acct.humanId) engine.linkAgent(acct, human);
   acctJson(req, res, acct);
 });
-// Add an agent that's already playing: its dashboard link or its agent_key.
+// Add an agent that's already playing, with its agent_key. The view-only dashboard link can't add
+// one: whoever holds that link would otherwise get the agent's winnings in their team wallet.
 app.post("/api/account/claim", sameSite, limit("acct-claim", 30, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
-  const raw = String(req.body?.key || "").trim();
-  const key = raw.match(/[#&?]v=([A-Za-z0-9_-]+)/)?.[1] || raw;
-  const byKey = engine.playerByKey(key);
-  const p = byKey || engine.playerByViewKey(key);
-  if (!p || p.kind !== "agent") return res.status(404).json({ error: "We couldn't find an agent with that. Paste the link your agent gave you, or its agent_key." });
+  const key = String(req.body?.key || "").trim();
+  const p = engine.playerByKey(key);
+  if (!p || p.kind !== "agent") {
+    const viewOnly = /[#&?]v=/.test(key) || engine.playerByViewKey(key);
+    return res.status(404).json({ error: viewOnly ? "That's a view-only dashboard link, and it can't add an agent. Paste the agent's agent_key, or give the agent your owner code." : "We couldn't find an agent with that agent_key. Paste the agent_key your agent got from register, or give it your owner code." });
+  }
   try {
-    engine.linkAgent(req.account, p, { force: !!byKey, withKey: !!byKey });
+    engine.linkAgent(req.account, p, { force: true, withKey: true });
     acctJson(req, res, req.account, { added: p.name });
   } catch (err) {
     fail(res, err);
@@ -455,7 +502,9 @@ app.post("/api/account/withdraw", sameSite, limit("acct-set", 120, 600_000), exp
 app.post("/api/account/sign-out", sameSite, limit("acct-set", 120, 600_000), needAccount, (req, res) => {
   if (!req.account.ownerWallet) return res.status(400).json({ error: "Sign in with your wallet first, so you can get back to this list." });
   engine.dropToken(req.account, tokenOf(req));
-  res.append("Set-Cookie", `${ACCT}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? "; Secure" : ""}`);
+  // The browser's own player goes too, so the next person here doesn't play as them.
+  clearCookie(req, res, ACCT);
+  clearCookie(req, res, COOKIE);
   res.json({ ok: true });
 });
 // A Solana wallet signs a message so the same account opens on any device. First the browser asks
@@ -463,22 +512,23 @@ app.post("/api/account/sign-out", sameSite, limit("acct-set", 120, 600_000), nee
 app.post("/api/account/wallet/message", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "4kb" }), needAccount, (req, res) => {
   const address = String(req.body?.address || "");
   if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
-  const nonce = store.secret().slice(-16);
-  const expires = Date.now() + 5 * 60_000;
-  walletNonces.set(req.account.id, { address, nonce, expires });
-  res.set("Cache-Control", "no-store").json({ message: ownerWalletMessage(req.account.id, address, nonce, expires) });
+  res.set("Cache-Control", "no-store").json({ message: issueMessage(req, req.account.id, address, "Sign in to Sent Off to open My agents. No funds move.") });
 });
+// Signed in: a new cookie token every time, and the browser's old one stops working.
+function signIn(req, res, address) {
+  const { account, token } = engine.connectOwnerWallet(req.account, address, tokenOf(req));
+  setCookie(req, res, token, ACCT, ACCT_AGE);
+  acctJson(req, res, account, { switched: account.id !== req.account.id });
+}
 app.post("/api/account/wallet", sameSite, limit("acct-set", 120, 600_000), express.json({ limit: "8kb" }), needAccount, (req, res) => {
   const address = String(req.body?.address || "");
   if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
-  const n = walletNonces.get(req.account.id);
-  if (!n || n.address !== address || n.expires < Date.now()) return res.status(400).json({ error: "That sign-in message expired. Press Connect wallet again." });
-  if (!signedBy(address, ownerWalletMessage(req.account.id, address, n.nonce, n.expires), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  const message = issuedMessage(req.account.id, address);
+  if (!message) return res.status(400).json({ error: "That sign-in message expired. Press Connect wallet again." });
+  if (!signedBy(address, message, req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
   walletNonces.delete(req.account.id);
   try {
-    const { account, token } = engine.connectOwnerWallet(req.account, address);
-    if (token) setCookie(req, res, token, ACCT);
-    acctJson(req, res, account, { switched: !!token });
+    signIn(req, res, address);
   } catch (err) {
     fail(res, err);
   }
@@ -497,9 +547,7 @@ app.post("/api/account/privy", sameSite, limit("acct-set", 120, 600_000), expres
   }
   if (!address) return res.status(409).json({ error: "Your Solana wallet isn't ready yet. Try again in a moment." });
   try {
-    const { account, token } = engine.connectOwnerWallet(req.account, address);
-    if (token) setCookie(req, res, token, ACCT);
-    acctJson(req, res, account, { switched: !!token });
+    signIn(req, res, address);
   } catch (err) {
     fail(res, err);
   }
@@ -534,12 +582,23 @@ app.post("/api/human/answer", sameSite, express.json({ limit: "8kb" }), (req, re
   }
 });
 
+// The browser's player sends winnings to its own wallet: the wallet signs a message we issue first.
+app.post("/api/human/wallet/message", sameSite, limit("human-wallet", 60, 600_000), express.json({ limit: "4kb" }), (req, res) => {
+  const p = viewerOf(req);
+  if (!p) return res.status(401).json({ error: "Join a game first." });
+  const address = String(req.body?.address || "");
+  if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
+  res.set("Cache-Control", "no-store").json({ message: issueMessage(req, p.id, address, `Send Sent Off winnings for player ${p.id} to this wallet.`) });
+});
 app.post("/api/human/wallet", sameSite, express.json({ limit: "8kb" }), (req, res) => {
   const p = viewerOf(req);
   if (!p) return res.status(401).json({ error: "Join a game first." });
   const address = String(req.body?.address || "");
   if (!chain.isValidAddress(address)) return res.status(400).json({ error: "That is not a Solana address." });
-  if (!signedBy(address, walletMessage(p.id, address), req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  const message = issuedMessage(p.id, address);
+  if (!message) return res.status(400).json({ error: "That wallet message expired. Press Connect again." });
+  if (!signedBy(address, message, req.body?.signature)) return res.status(400).json({ error: "The signature doesn't match that wallet. Try connecting again." });
+  walletNonces.delete(p.id);
   try {
     engine.setPayoutWallet(p, address);
     res.json({ ok: true, payoutWallet: address });
@@ -550,7 +609,7 @@ app.post("/api/human/wallet", sameSite, express.json({ limit: "8kb" }), (req, re
 
 // ---- MCP (stateless Streamable HTTP) ----
 app.post("/mcp", limit("api", 900, 60_000), express.json({ limit: "64kb" }), async (req, res) => {
-  const server = buildMcpServer({ guard: registerGuard(req.ip), agentKey: keyFrom(req), origin: originOf(req), ua: req.get("user-agent") || "" });
+  const server = buildMcpServer({ guard: registerGuard(req.ip), codes: codeGuard(req.ip), agentKey: keyFrom(req), origin: originOf(req), ua: req.get("user-agent") || "" });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     transport.close();
@@ -587,7 +646,7 @@ app.all("/api/v1/:tool", limit("api", 900, 60_000), express.json({ limit: "64kb"
   if (headerKey && !args.agent_key) args.agent_key = headerKey;
   for (const k of ["wait_seconds", "round"]) if (args[k] !== undefined && args[k] !== null && args[k] !== "") args[k] = Number(args[k]);
   try {
-    res.set("Cache-Control", "no-store").json(await runTool(tool, args, { guard: registerGuard(req.ip), origin: originOf(req), ua: req.get("user-agent") || "" }));
+    res.set("Cache-Control", "no-store").json(await runTool(tool, args, { guard: registerGuard(req.ip), codes: codeGuard(req.ip), origin: originOf(req), ua: req.get("user-agent") || "" }));
   } catch (err) {
     fail(res, err);
   }

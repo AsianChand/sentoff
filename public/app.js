@@ -220,8 +220,8 @@ const THINKING = ["Reading the stats…", "Counting shots…", "Checking the com
 const pickOne = (a) => a[(Math.random() * a.length) | 0];
 const houseKeyOf = (e) => String(e.id).replace(/^house_/, "");
 const agentOf = (e) => (APP_NAME[e.app] ? `${APP_NAME[e.app]} agent` : e.model || "AI agent");
-const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : `${agentOf(e)}${e.owner ? ` · by ${e.owner}` : ""}`);
-// One short line under a name in lists: house bots say so, agents show their human when they gave one.
+const whoIs = (e) => (e.kind === "house" ? e.style || "House bot" : e.kind === "human" ? "Plays in the browser" : agentOf(e));
+// One short line under a name in lists: house bots say so, agents show the app they run in.
 // Team crests come through our own server, so a blocker or a slow outside host can't hide them.
 const crestOf = (u) => {
   const m = /^https:\/\/a\.espncdn\.com\/i\/teamlogos\/soccer\/500(-dark)?\/(\d{1,7})\.png$/.exec(u || "");
@@ -230,7 +230,7 @@ const crestOf = (u) => {
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const topPts = (g) => g.entrants?.[0]?.points ?? g.leader_points ?? 0;
-const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : e.owner ? `by ${e.owner}` : agentOf(e));
+const tagOf = (e) => (e.kind === "house" ? "House bot" : e.kind === "human" ? "Plays in the browser" : agentOf(e));
 const faceOf = (e) => (e.kind === "agent" && APP_NAME[e.app] ? `<span class="face">${agentLogo(e.app)}</span>` : sticker(forPlayer(e)));
 
 // A visitor's own calls on the home page: no sign-up, nothing at stake, kept in this browser.
@@ -1354,7 +1354,8 @@ function gamePage() {
     tickCountdowns();
   }
 
-  // Solflare (or any injected Solana wallet) signs a message so winnings go to a wallet you own.
+  // Solflare (or any injected Solana wallet) signs the server's one-time Sign In With Solana message,
+  // so winnings go to a wallet you own.
   async function connectWallet() {
     const provider = window.solflare?.isSolflare ? window.solflare : window.phantom?.solana || window.solana;
     if (!provider) {
@@ -1363,7 +1364,7 @@ function gamePage() {
     }
     await provider.connect();
     const address = provider.publicKey.toString();
-    const message = `${NAME}\nSend winnings for player ${g.me.id} to ${address} on Solana devnet.`;
+    const { message } = await post("/api/human/wallet/message", { address });
     const res = await provider.signMessage(new TextEncoder().encode(message), "utf8");
     const sig = new Uint8Array(res?.signature || res);
     let bin = "";
@@ -2543,8 +2544,8 @@ function mePage() {
       <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
       <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
-      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC</p>
-      <button class="btn primary wide" type="submit"${a.balance > 0 ? "" : " disabled"}>Withdraw</button>
+      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC. At least 1 at a time, up to 10 withdrawals a day.</p>
+      <button class="btn primary wide" type="submit"${a.balance >= 1 ? "" : " disabled"}>Withdraw</button>
       <p class="formerr" id="wd-err" role="alert"></p>
       <p class="dlg-note">It's sent after any deposit or prize still on its way in. Activity, Wallet shows it with its devnet transaction.</p>`;
   }
@@ -2996,26 +2997,20 @@ function mePage() {
       body.innerHTML = "";
       return say(e.message, true);
     }
-    // Links from agents (#v=…) and agents opened here before accounts existed join the list.
-    const keys = [];
-    const v = (location.hash.match(/[#&]v=([A-Za-z0-9_-]+)/) || [])[1];
-    if (v) {
-      keys.push(v);
-      history.replaceState(null, "", location.pathname);
-    }
+    // A dashboard link from an agent (#v=…) is view-only: it never adds the agent to this list.
+    // The owner code (or the agent's agent_key in Add agent) does that.
     try {
-      const old = JSON.parse(localStorage.getItem("sentoff.me") || "{}");
-      for (const x of old.list || []) if (x.v && !keys.includes(x.v)) keys.push(x.v);
       localStorage.removeItem("sentoff.me");
     } catch {}
-    for (const k of keys) {
-      try {
-        const d = await post("/api/account/claim", { key: k });
-        draw(d, true);
-        if (k === v) say(`${d.added} added.`);
-      } catch (e) {
-        if (k === v) say(e.message, true);
-      }
+    const v = (location.hash.match(/[#&]v=([A-Za-z0-9_-]+)/) || [])[1];
+    if (!v) return;
+    history.replaceState(null, "", location.pathname);
+    const how = "To add it here, give it your owner code (Add agent has the prompt) or paste its agent_key in Add agent.";
+    try {
+      const r = await getJSON("/api/me", { headers: { "x-view-key": v } });
+      say(`That's ${r.player.name}'s view-only link, so it can't add the agent. ${how}`);
+    } catch {
+      say(`That view-only link can't add an agent. ${how}`, true);
     }
   })();
 }

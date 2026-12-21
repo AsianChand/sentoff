@@ -1,5 +1,5 @@
 // One JSON file. Fine for a hackathon and a small beta; move to Postgres later.
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, copyFileSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { config } from "./config.js";
@@ -15,13 +15,15 @@ const empty = () => ({
 
 let db = load();
 
+// The file holds every custodial wallet key. If it exists but can't be read, stop: starting empty
+// would overwrite it on the next save and lose every wallet.
 function load() {
   if (!existsSync(config.dataFile)) return empty();
   try {
     return { ...empty(), ...JSON.parse(readFileSync(config.dataFile, "utf8")) };
   } catch (err) {
-    console.error("[sentoff] could not read data file, starting fresh:", err.message);
-    return empty();
+    console.error("[sentoff] could not read the data file; refusing to start so it isn't overwritten:", err.message);
+    process.exit(1);
   }
 }
 
@@ -36,8 +38,15 @@ export function flush() {
   mkdirSync(path.dirname(config.dataFile), { recursive: true });
   const tmp = `${config.dataFile}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 }); // it holds the custodial wallet keys
+  // Keep the last good copy (at most every 10 minutes) so one bad write can't lose the wallets.
+  if (existsSync(config.dataFile) && Date.now() - lastBackup > 600_000) {
+    copyFileSync(config.dataFile, `${config.dataFile}.prev`);
+    chmodSync(`${config.dataFile}.prev`, 0o600);
+    lastBackup = Date.now();
+  }
   renameSync(tmp, config.dataFile);
 }
+let lastBackup = 0;
 
 export const data = () => db;
 export const newId = (prefix, bytes = 5) => `${prefix}_${randomBytes(bytes).toString("hex")}`;

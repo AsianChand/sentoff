@@ -4,7 +4,7 @@
 // Work goes through a persistent queue so the game never waits on the chain.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, sendAndConfirmTransaction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, sendAndConfirmTransaction, sendAndConfirmRawTransaction } from "@solana/web3.js";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
@@ -141,13 +141,16 @@ async function openTickets(gameId) {
 // What the escrow pays at settle, in micro-USDC: the game's prize plan (ref.awards and ref.fee),
 // checked against the chain. If an entry never landed onchain, the plan is worked out again with
 // the same split (prize.js) on the entrants that did land and the entries the program holds.
-// Tokens someone sent straight to the vault can't go on the fee, so they go to the top winner.
+// The prizes plus the fee add up to exactly the entries (the program checks it); tokens someone
+// sent straight to the vault stay there and close_pot sweeps them.
 // null: no prize to pay, so every entry is refunded instead.
 function escrowPlan(ref, game, tickets, state, vault) {
   const wallet = (id) => store.data().players[id]?.wallet;
   const ticketOf = new Map(tickets.map((t) => [t.player.toBase58(), t]));
   const entries = state.entry * BigInt(state.entrants);
   if (vault < entries) throw new Error(`the vault holds ${vault} but the entries are ${entries}`);
+  // A short ticket list (an RPC that cut it off) would leave a winner out of the split: try again.
+  if (tickets.length !== Number(state.entrants)) throw new Error(`read ${tickets.length} tickets but the pot has ${state.entrants} entrants`);
   let fee = BigInt(ref.fee ?? 0);
   let awards = (ref.awards || []).map((a) => ({ ticket: ticketOf.get(wallet(a.playerId)), micro: BigInt(a.micro) }));
   const matches = ref.awards && awards.every((a) => a.ticket) && awards.reduce((sum, a) => sum + a.micro, fee) === entries;
@@ -158,7 +161,6 @@ function escrowPlan(ref, game, tickets, state, vault) {
     awards = plan.pays.map((x) => ({ ticket: ticketOf.get(wallet(x.playerId)), micro: BigInt(x.micro) }));
   }
   if (!awards.length) return null;
-  awards[0].micro += vault - entries;
   return { fee, awards };
 }
 export const _internal = { escrowPlan };
@@ -200,7 +202,7 @@ async function executeEscrow(op, game, player) {
       const plan = escrowPlan(op.ref, game, tickets, state, vault);
       if (!plan) return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
       // Set each prize (and clear any left from an earlier try), then lock the result. The program
-      // checks the prizes plus the fee add up to the vault and the fee is at most 10% of entries.
+      // checks the prizes plus the fee add up to the entries and the fee is at most 10% of entries.
       const prizeOf = new Map(plan.awards.map((a) => [a.ticket.player.toBase58(), a.micro]));
       const due = (t) => prizeOf.get(t.player.toBase58()) ?? 0n;
       const marks = tickets.filter((t) => due(t) !== t.prize).map((t) => pot.markWinner({ referee: REF(), gameId, player: t.player, prize: due(t) }));
@@ -245,6 +247,40 @@ async function executeEscrow(op, game, player) {
   }
 }
 
+// Money that must move once (top-ups, allotments, withdrawals, the older pot-wallet entries and
+// payouts). The signed transaction's signature is saved to disk before it goes out, so after a
+// restart or a lost confirmation the next try checks that signature instead of paying again. It
+// only builds a new transaction once the old one can no longer land (its blockhash expired).
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58(bytes) {
+  let n = BigInt(`0x${Buffer.from(bytes).toString("hex")}`);
+  let s = "";
+  while (n > 0n) (s = B58[Number(n % 58n)] + s), (n /= 58n);
+  for (const b of bytes) if (b === 0) s = `1${s}`; else break;
+  return s;
+}
+class StillPending extends Error {}
+async function sendOnce(op, tx, signers) {
+  if (op.sent) {
+    const [st] = (await conn.getSignatureStatuses([op.sent.sig], { searchTransactionHistory: true })).value;
+    if (st && !st.err && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return op.sent.sig;
+    if (!st?.err) {
+      if ((await conn.getBlockHeight("confirmed")) <= op.sent.lastValid) throw new StillPending("the last send may still land");
+    }
+    op.sent = null; // it failed onchain or can never land: nothing moved, so build it fresh
+    if (op.finalCheck) throw new Error("the last send didn't land");
+  }
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.feePayer ??= signers[0].publicKey;
+  tx.sign(...signers);
+  const sig = b58(tx.signature);
+  op.sent = { sig, lastValid: lastValidBlockHeight };
+  store.flush(); // on disk before it goes out
+  await sendAndConfirmRawTransaction(conn, tx.serialize(), { signature: sig, blockhash, lastValidBlockHeight }, { commitment: "confirmed" });
+  return sig;
+}
+
 async function execute(op) {
   const db = store.data();
   const game = op.ref.gameId ? db.games[op.ref.gameId] : null;
@@ -262,7 +298,7 @@ async function execute(op) {
         createMintToCheckedInstruction(mint, ata(holder.wallet), server.publicKey, units(op.ref.amount), DECIMALS),
         memoIx(`SENTOFF fund ${who} ${op.ref.amount} test USDC`),
       );
-      return sendAndConfirmTransaction(conn, tx, [server]);
+      return sendOnce(op, tx, [server]);
     }
     case "allot": {
       // Team wallet -> the agent's own wallet, just enough for this entry.
@@ -273,7 +309,7 @@ async function execute(op) {
         memoIx(`SENTOFF allot ${tag} account=${account.id} player=${player.id}`),
       );
       tx.feePayer = server.publicKey;
-      return sendAndConfirmTransaction(conn, tx, [server, from]);
+      return sendOnce(op, tx, [server, from]);
     }
     case "withdraw": {
       // Team wallet -> the address its owner gave.
@@ -284,7 +320,7 @@ async function execute(op) {
         memoIx(`SENTOFF withdraw account=${account.id} ${op.ref.amount} test USDC`),
       );
       tx.feePayer = server.publicKey;
-      return sendAndConfirmTransaction(conn, tx, [server, from]);
+      return sendOnce(op, tx, [server, from]);
     }
     case "vault": {
       const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
@@ -297,7 +333,7 @@ async function execute(op) {
         memoIx(`SENTOFF join ${tag} player=${player.id}`),
       );
       tx.feePayer = server.publicKey;
-      return sendAndConfirmTransaction(conn, tx, [server, owner]);
+      return sendOnce(op, tx, [server, owner]);
     }
     case "memo": {
       return sendAndConfirmTransaction(conn, new Transaction().add(memoIx(op.ref.text)), [server]);
@@ -311,7 +347,7 @@ async function execute(op) {
       }
       tx.add(memoIx(`SENTOFF payout ${tag} winners=${op.ref.payouts.length}`));
       tx.feePayer = server.publicKey;
-      return sendAndConfirmTransaction(conn, tx, [server, vault]);
+      return sendOnce(op, tx, [server, vault]);
     }
     case "close": {
       // Sweep what's left (rounding) to the server, close the pot, get the rent back.
@@ -390,13 +426,26 @@ async function run() {
         // a token account short of test USDC also says "insufficient funds" and must not stall the queue.
         await refreshBalance().catch(() => {});
         const noSol = (status.sol !== null && status.sol < MIN_SOL) || /no record of a prior credit|insufficient lamports|insufficient funds for (fee|rent)/i.test(msg);
-        if (noSol) {
+        if (err instanceof StillPending) {
+          next.attempts--; // waiting to learn whether the last send landed
+          next.retryAt = Date.now() + 15_000;
+        } else if (noSol) {
           status.ready = status.ready && status.sol > 0;
           pausedUntil = Date.now() + 30_000;
           next.attempts--; // not the op's fault
+        } else if (next.attempts >= 6 && next.sent && !next.finalCheck) {
+          // Out of tries, but the last send may have landed: check it once more before giving up.
+          next.finalCheck = true;
+          next.retryAt = Date.now() + 30_000;
         } else if (next.attempts >= 6) {
           next.status = "failed";
           console.error(`[sentoff] chain op ${next.kind} failed for good: ${next.error}`);
+          // A withdrawal that never went out goes back to the team balance (nothing left the wallet).
+          const acct = next.kind === "withdraw" && !next.sent ? store.data().accounts?.[next.ref.accountId] : null;
+          if (acct) {
+            acct.balance = Number((acct.balance + next.ref.amount).toFixed(6));
+            next.returned = true;
+          }
         } else {
           next.retryAt = Date.now() + 2000 * 2 ** next.attempts;
         }
@@ -572,18 +621,26 @@ export async function memoOf(sig) {
 
 // Test USDC sent to a team wallet from outside Sent Off: someone scanned its QR code and sent from
 // their own wallet app. Everything Sent Off sends itself is signed by the server key, so a transfer
-// in with no server signature came from outside. Returns the new ones since `after` (a signature),
-// oldest first, and the newest signature seen to start from next time.
+// in with no server signature came from outside. Prize claims from the escrow program (anyone can
+// send one) are not deposits: the prize is already on the balance. Only finalized transactions count.
+// Returns the new ones since `after` (a signature), oldest first, and the newest signature seen.
 export async function incomingDeposits(owner, after = null) {
-  const sigs = await conn.getSignaturesForAddress(ata(owner), { until: after || undefined, limit: 20 });
+  const sigs = [];
+  for (let page = 0, before; page < 10; page++) {
+    const got = await conn.getSignaturesForAddress(ata(owner), { until: after || undefined, before, limit: 100 }, "finalized");
+    sigs.push(...got);
+    if (got.length < 100) break;
+    before = got[got.length - 1].signature;
+  }
   const mintId = mint.toBase58();
   const ours = server.publicKey.toBase58();
   const deposits = [];
   for (const s of [...sigs].reverse()) {
     if (s.err) continue;
-    const tx = await conn.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    const tx = await conn.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "finalized" });
     if (!tx?.meta) continue;
     if (tx.transaction.message.accountKeys.some((k) => k.signer && k.pubkey.toBase58() === ours)) continue;
+    if (tx.transaction.message.accountKeys.some((k) => k.pubkey.equals(pot.POT_PROGRAM_ID))) continue;
     const bal = (list, who) => list.find((b) => b.mint === mintId && b.owner === who);
     const raw = (b) => BigInt(b?.uiTokenAmount?.amount || "0");
     const pre = bal(tx.meta.preTokenBalances || [], owner);

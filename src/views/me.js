@@ -70,8 +70,8 @@ ${ticker(scores)}
   </div>
   ${installPanel(ctx, { prefix: "m-", label: "Pick your agent" })}
   <form class="claim" id="claim-form">
-    <label for="claim-key">Already playing? Paste its dashboard link or agent_key</label>
-    <div class="claimrow"><input id="claim-key" autocomplete="off" spellcheck="false" placeholder="${origin}/me#v=…"><button class="btn dark" type="submit">Add</button></div>
+    <label for="claim-key">Already playing? Paste its agent_key</label>
+    <div class="claimrow"><input id="claim-key" autocomplete="off" spellcheck="false" placeholder="las_…"><button class="btn dark" type="submit">Add</button></div>
     <p class="formerr" id="claim-err" role="alert"></p>
   </form>
 </dialog>

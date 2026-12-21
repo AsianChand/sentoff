@@ -357,13 +357,14 @@ fn rejects_amounts_that_dont_add_up() {
     let s = env.state(g);
     assert_eq!((s.winners, s.awarded), (2, 2_700_000));
 
-    // Tokens sent straight to the vault can't go on the fee: the prizes must take them.
+    // Tokens anyone sends straight to the vault can't block the result (a griefing attack on a
+    // check against the vault balance), can't go on the fee, and stay in the vault for close_pot.
     let gift = env.token_account(&env.referee.pubkey(), 5);
     let send_gift = spl_token::instruction::transfer(&spl_token::ID, &gift, &env.vault(g), &env.referee.pubkey(), &[], 5).unwrap();
     env.send(&[send_gift], &[]).unwrap();
-    fails(env.send(&[env.settle(g, max_fee(3))], &[]), "AmountsDontAddUp");
     fails(env.send(&[env.settle(g, max_fee(3) + 5)], &[]), "FeeTooHigh");
-    env.send(&[env.mark(g, &ka, 1_755_005), env.settle(g, max_fee(3))], &[]).unwrap();
+    fails(env.send(&[env.mark(g, &ka, 1_755_005), env.settle(g, max_fee(3))], &[]), "AmountsDontAddUp");
+    env.send(&[env.settle(g, max_fee(3))], &[]).unwrap();
     assert_eq!(env.balance(&env.fee_token), max_fee(3));
     assert_eq!(env.balance(&env.vault(g)), 2_700_005);
     fails(env.send(&[env.mark(g, &ka, 1)], &[]), "NotOpen");

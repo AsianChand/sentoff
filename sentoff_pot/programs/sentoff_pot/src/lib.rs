@@ -3,7 +3,7 @@
 //! Entries go into a vault the program owns. The referee (the game server) decides who
 //! survived, but the program limits what it can do with the money:
 //! - it can only pay players who entered, to the payout address each fixed when entering;
-//! - the prizes plus the fee must add up to exactly what's in the vault, and the fee is at most
+//! - the prizes plus the fee must add up to exactly the entries paid in, and the fee is at most
 //!   `FEE_PCT` of the entries; nobody is paid twice;
 //! - if a pot is still unsettled 24 hours after kickoff, anyone can switch it to refunds,
 //!   and every entrant can take their entry back without the referee.
@@ -18,6 +18,13 @@ pub const REFUND_AFTER_SECS: i64 = 24 * 60 * 60;
 /// The most the referee can take as its fee at settle, in percent of the entries.
 pub const FEE_PCT: u64 = 10;
 
+/// How far from now a pot's kickoff can be when it opens (so the 24-hour refund can't be pushed away).
+pub const KICKOFF_WINDOW_SECS: i64 = 60 * 24 * 60 * 60;
+
+/// On mainnet a pot can only hold USDC (build with `--features mainnet`).
+#[cfg(feature = "mainnet")]
+pub const USDC_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+
 #[program]
 pub mod sentoff_pot {
     use super::*;
@@ -26,6 +33,10 @@ pub mod sentoff_pot {
     pub fn open_pot(ctx: Context<OpenPot>, game: [u8; 32], game_id: String, entry: u64, kickoff: i64) -> Result<()> {
         require!(entry > 0, PotError::ZeroEntry);
         require!(!game_id.is_empty() && game_id.len() <= Pot::MAX_GAME_ID, PotError::BadGameId);
+        let now = Clock::get()?.unix_timestamp;
+        require!(kickoff > now.saturating_sub(KICKOFF_WINDOW_SECS) && kickoff < now.saturating_add(KICKOFF_WINDOW_SECS), PotError::BadKickoff);
+        #[cfg(feature = "mainnet")]
+        require_keys_eq!(ctx.accounts.mint.key(), USDC_MINT, PotError::WrongMint);
         let pot = &mut ctx.accounts.pot;
         pot.referee = ctx.accounts.referee.key();
         pot.mint = ctx.accounts.mint.key();
@@ -92,8 +103,9 @@ pub mod sentoff_pot {
         Ok(())
     }
 
-    /// Lock the result. The marked prizes plus `fee` must add up to exactly what's in the vault,
-    /// and the fee can be at most `FEE_PCT` of the entries. The fee goes to `fee_token` now;
+    /// Lock the result. The marked prizes plus `fee` must add up to exactly the entries paid in
+    /// (tokens sent straight to the vault can't block it; close_pot sweeps them), and the fee can
+    /// be at most `FEE_PCT` of the entries. The fee goes to `fee_token` now;
     /// each winner then claims their own prize.
     pub fn settle(ctx: Context<Settle>, fee: u64) -> Result<()> {
         let pot = &ctx.accounts.pot;
@@ -102,7 +114,8 @@ pub mod sentoff_pot {
         let entries = pot.entry as u128 * pot.entrants as u128;
         require!(fee as u128 * 100 <= entries * FEE_PCT as u128, PotError::FeeTooHigh);
         let total = pot.awarded.checked_add(fee).ok_or(PotError::Overflow)?;
-        require!(total == ctx.accounts.vault.amount, PotError::AmountsDontAddUp);
+        require!(total as u128 == entries, PotError::AmountsDontAddUp);
+        require!(ctx.accounts.vault.amount >= total, PotError::VaultShort);
         if fee > 0 {
             let referee = pot.referee;
             let game = pot.game;
@@ -161,7 +174,9 @@ pub mod sentoff_pot {
             Status::Refunding => ctx.accounts.pot.entry,
             Status::Open => return err!(PotError::NotSettled),
         };
-        let amount = due.min(ctx.accounts.vault.amount);
+        // Never pay short quietly: if the vault can't cover what's due, the claim fails.
+        require!(ctx.accounts.vault.amount >= due, PotError::VaultShort);
+        let amount = due;
         let referee = ctx.accounts.pot.referee;
         let game = ctx.accounts.pot.game;
         let bump = [ctx.accounts.pot.bump];
@@ -464,8 +479,14 @@ pub enum PotError {
     WrongPayout,
     #[msg("Counter overflow")]
     Overflow,
-    #[msg("The prizes plus the fee must equal what's in the vault")]
+    #[msg("The prizes plus the fee must equal the entries paid in")]
     AmountsDontAddUp,
     #[msg("The fee can be at most FEE_PCT of the entries")]
     FeeTooHigh,
+    #[msg("The vault holds less than what's due")]
+    VaultShort,
+    #[msg("Kickoff must be within 60 days of now")]
+    BadKickoff,
+    #[msg("A pot can only hold USDC")]
+    WrongMint,
 }
