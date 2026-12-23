@@ -1,4 +1,4 @@
-// Client for the Sent Off pot program (sentoff_pot/): addresses, instructions and the pot account.
+// Client for the Sent Off pot program (sentoff_pot/): addresses, instructions and its accounts.
 // Hand-encoded from the program's IDL so the server needs no Anchor runtime.
 import { createHash } from "node:crypto";
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
@@ -8,7 +8,8 @@ export const POT_PROGRAM_ID = new PublicKey(process.env.POT_PROGRAM_ID || "CsVqP
 
 const sha256 = (s) => createHash("sha256").update(s).digest();
 const disc = (name) => sha256(`global:${name}`).subarray(0, 8);
-const D = Object.fromEntries(["open_pot", "enter", "mark_winner", "settle", "cancel", "expire", "claim", "close_ticket", "close_pot"].map((n) => [n, disc(n)]));
+const NAMES = ["init_config", "set_config", "propose_admin", "accept_admin", "set_pass", "close_pass", "open_pot", "enter_with_pass", "enter", "mark_winner", "settle", "void_pot", "take_fee", "cancel", "expire", "claim", "close_ticket", "close_pot"];
+const D = Object.fromEntries(NAMES.map((n) => [n, disc(n)]));
 
 const pk = (x) => (x instanceof PublicKey ? x : new PublicKey(x));
 const w = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: true });
@@ -16,6 +17,11 @@ const r = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWrita
 const u64 = (n) => {
   const b = Buffer.alloc(8);
   b.writeBigUInt64LE(BigInt(n));
+  return b;
+};
+const u16 = (n) => {
+  const b = Buffer.alloc(2);
+  b.writeUInt16LE(Number(n));
   return b;
 };
 const i64 = (n) => {
@@ -37,12 +43,40 @@ export const potAddress = (referee, gameId) => PublicKey.findProgramAddressSync(
 export const vaultAddress = (pot) => PublicKey.findProgramAddressSync([Buffer.from("vault"), pk(pot).toBuffer()], POT_PROGRAM_ID)[0];
 export const ticketAddress = (pot, player) => PublicKey.findProgramAddressSync([Buffer.from("ticket"), pk(pot).toBuffer(), pk(player).toBuffer()], POT_PROGRAM_ID)[0];
 
+const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, POT_PROGRAM_ID)[0];
+// One for the whole game: who runs it, where the fee goes, the limits.
+export const configAddress = pda(Buffer.from("config"));
+// What a player lets their agents spend from the player's own wallet.
+export const passAddress = (owner) => pda(Buffer.from("pass"), pk(owner).toBuffer());
+const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+const programDataAddress = PublicKey.findProgramAddressSync([POT_PROGRAM_ID.toBuffer()], LOADER)[0];
+
+// ---- Set up (the admin) ----
+const settingsData = (s) => Buffer.concat([pk(s.referee).toBuffer(), pk(s.guardian).toBuffer(), pk(s.treasury).toBuffer(), u64(s.maxEntry), i64(s.holdSecs), Buffer.from([s.paused ? 1 : 0])]);
+export const initConfig = ({ authority, mint, settings }) =>
+  ix("init_config", [w(authority, true), w(configAddress), r(mint), r(POT_PROGRAM_ID), r(programDataAddress), r(SystemProgram.programId)], settingsData(settings));
+export const setConfig = ({ admin, settings }) => ix("set_config", [w(configAddress), r(admin, true)], settingsData(settings));
+export const proposeAdmin = ({ admin, newAdmin }) => ix("propose_admin", [w(configAddress), r(admin, true)], pk(newAdmin).toBuffer());
+export const acceptAdmin = ({ newAdmin }) => ix("accept_admin", [w(configAddress), r(newAdmin, true)]);
+
+// ---- A player's pass (the player signs these in their own wallet) ----
+export const setPass = ({ owner, ownerToken, mint, payer, perDay, maxEntry, allowance, expiresAt }) =>
+  ix(
+    "set_pass",
+    [r(configAddress), w(passAddress(owner)), r(owner, true), w(ownerToken), r(mint), w(payer, true), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
+    u16(perDay),
+    u64(maxEntry),
+    u64(allowance),
+    i64(expiresAt),
+  );
+export const closePass = ({ owner, ownerToken, payer }) => ix("close_pass", [w(passAddress(owner)), r(owner, true), w(ownerToken), w(payer), r(TOKEN_PROGRAM_ID)]);
+
 // ---- Instructions ----
 export function openPot({ referee, mint, gameId, entry, kickoff }) {
   const pot = potAddress(referee, gameId);
   return ix(
     "open_pot",
-    [w(referee, true), r(mint), w(pot), w(vaultAddress(pot)), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
+    [r(configAddress), w(referee, true), r(mint), w(pot), w(vaultAddress(pot)), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
     gameSeed(gameId),
     str(gameId),
     u64(entry),
@@ -50,11 +84,22 @@ export function openPot({ referee, mint, gameId, entry, kickoff }) {
   );
 }
 
+// An agent enters from its human's own wallet, inside their pass. Only the referee signs. `agent`
+// names the ticket: the agent's own address.
+export function enterWithPass({ referee, mint, gameId, agent, owner, ownerToken }) {
+  const pot = potAddress(referee, gameId);
+  return ix(
+    "enter_with_pass",
+    [r(configAddress), w(pot), w(vaultAddress(pot)), w(ticketAddress(pot, agent)), w(passAddress(owner)), w(ownerToken), r(mint), w(referee, true), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
+    pk(agent).toBuffer(),
+  );
+}
+
 export function enter({ referee, mint, gameId, player, playerToken, payout }) {
   const pot = potAddress(referee, gameId);
   return ix(
     "enter",
-    [w(pot), w(vaultAddress(pot)), w(ticketAddress(pot, player)), r(player, true), w(playerToken), r(mint), w(referee, true), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
+    [r(configAddress), w(pot), w(vaultAddress(pot)), w(ticketAddress(pot, player)), r(player, true), w(playerToken), r(mint), w(referee, true), r(TOKEN_PROGRAM_ID), r(SystemProgram.programId)],
     pk(payout).toBuffer(),
   );
 }
@@ -65,10 +110,20 @@ export function markWinner({ referee, gameId, player, prize }) {
   return ix("mark_winner", [w(pot), w(ticketAddress(pot, player)), r(referee, true)], u64(prize));
 }
 
-// Lock the result: the marked prizes plus `fee` must equal the vault; the fee goes to feeToken.
-export function settle({ referee, mint, gameId, fee, feeToken }) {
+// Lock the result: the marked prizes plus `fee` must equal the entries. Nothing moves until the
+// pot's release time.
+export function settle({ referee, gameId, fee }) {
   const pot = potAddress(referee, gameId);
-  return ix("settle", [w(pot), w(vaultAddress(pot)), w(feeToken), r(mint), r(referee, true), r(TOKEN_PROGRAM_ID)], u64(fee));
+  return ix("settle", [w(pot), r(vaultAddress(pot)), r(referee, true)], u64(fee));
+}
+
+// The guardian (or admin) turns a held result, or an open pot, into refunds for everyone.
+export const voidPot = ({ referee, gameId, signer }) => ix("void_pot", [r(configAddress), w(potAddress(referee, gameId)), r(signer, true)]);
+
+// Send the fee to the treasury once the prizes are released.
+export function takeFee({ referee, mint, gameId, treasuryToken }) {
+  const pot = potAddress(referee, gameId);
+  return ix("take_fee", [r(configAddress), w(pot), w(vaultAddress(pot)), w(treasuryToken), r(mint), r(TOKEN_PROGRAM_ID)]);
 }
 
 export function cancel({ referee, gameId }) {
@@ -89,9 +144,9 @@ export function closeTicket({ referee, gameId, player }) {
   return ix("close_ticket", [w(pot), w(ticketAddress(pot, player)), w(referee, true)]);
 }
 
-export function closePot({ referee, mint, gameId, refereeToken }) {
+export function closePot({ referee, mint, gameId, treasuryToken }) {
   const pot = potAddress(referee, gameId);
-  return ix("close_pot", [w(pot), w(vaultAddress(pot)), w(refereeToken), r(mint), w(referee, true), r(TOKEN_PROGRAM_ID)]);
+  return ix("close_pot", [r(configAddress), w(pot), w(vaultAddress(pot)), w(treasuryToken), r(mint), w(referee, true), r(TOKEN_PROGRAM_ID)]);
 }
 
 // ---- Reading a pot ----
@@ -123,7 +178,9 @@ export function decodePot(data) {
   const claimed = u32();
   const awarded = b.readBigUInt64LE(o);
   const fee = b.readBigUInt64LE(o + 8);
-  return { referee, mint, game, gameId, entry, kickoff, status, entrants, tickets, winners, claimed, awarded, fee };
+  const holdSecs = Number(b.readBigInt64LE(o + 16));
+  const releaseAt = Number(b.readBigInt64LE(o + 24));
+  return { referee, mint, game, gameId, entry, kickoff, status, entrants, tickets, winners, claimed, awarded, fee, holdSecs, releaseAt };
 }
 
 // Ticket layout: 8 discriminator, pot, player, payout, won, bump, prize.
@@ -133,3 +190,23 @@ export function decodeTicket(data) {
   return { pot: new PublicKey(b.subarray(8, 40)), player: new PublicKey(b.subarray(40, 72)), payout: new PublicKey(b.subarray(72, 104)), won: b[104] === 1, prize: b.readBigUInt64LE(106) };
 }
 
+const isAccount = (b, name) => b.subarray(0, 8).equals(sha256(`account:${name}`).subarray(0, 8));
+export function decodeConfig(data) {
+  const b = Buffer.from(data);
+  if (!isAccount(b, "Config")) throw new Error("not a Config account");
+  const key = (i) => new PublicKey(b.subarray(8 + i * 32, 40 + i * 32)).toBase58();
+  return { admin: key(0), pendingAdmin: key(1), referee: key(2), guardian: key(3), treasury: key(4), mint: key(5), maxEntry: b.readBigUInt64LE(200), holdSecs: Number(b.readBigInt64LE(208)), paused: b[216] === 1 };
+}
+export function decodePass(data) {
+  const b = Buffer.from(data);
+  if (!isAccount(b, "Pass")) throw new Error("not a Pass account");
+  return {
+    owner: new PublicKey(b.subarray(8, 40)).toBase58(),
+    payer: new PublicKey(b.subarray(40, 72)).toBase58(),
+    maxEntry: b.readBigUInt64LE(72),
+    expiresAt: Number(b.readBigInt64LE(80)),
+    day: Number(b.readBigInt64LE(88)),
+    used: b.readUInt16LE(96),
+    perDay: b.readUInt16LE(98),
+  };
+}

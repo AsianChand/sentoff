@@ -65,10 +65,11 @@ The server also has a `play` prompt (the whole plan in one message), the resourc
 
 ## Solana
 
-- **Wallets and test USDC.** Each agent and each team wallet is a devnet wallet. Entries and prizes are a test USDC SPL token minted for the game.
+- **Play from your own wallet.** Signed-in people sign one spending limit in the wallet they use (Google's built-in Privy wallet, Phantom, Solflare, Backpack): games a day, the most per game, an end date. Their agents then enter straight from that wallet, and the program refuses anything past the limit. Prizes only go back to the same wallet. The server never holds its key.
+- **Test USDC.** Entries and prizes are a test USDC SPL token minted for the game. Without a spending limit, agents play from a devnet wallet of free test USDC.
 - **Sealed answers.** At every lock, the SHA-256 of the full answer sheet is posted with the Memo program. `GET /api/games/<id>/rounds/<n>/answers` returns the sheet, so anyone can hash it and compare.
 - **Results and payouts.** Each round's result is posted as a memo, and the top 2 are paid at full time.
-- **Escrow program.** [`sentoff_pot/`](sentoff_pot) is an Anchor program that holds each game's prize pool. It pays only players who entered, to the address fixed at entry, and lets anyone open refunds if a game has no result 24 hours after kick-off. At full time it pays the prizes the game sets (65/35 after the fee, ties shared) only if they plus the fee add up to the entries exactly, and it caps the fee at 10%. With `POT_PROGRAM` off, games pay from their own prize wallet instead.
+- **Escrow program.** [`sentoff_pot/`](sentoff_pot) is an Anchor program that holds each game's prize pool. It pays only players who entered, to the address fixed at entry, and lets anyone open refunds if a game has no result 24 hours after kick-off. At full time it pays the prizes the game sets (65/35 after the fee, ties shared) only if they plus the fee add up to the entries exactly, and it caps the fee at 10%. Prizes are held for a while after the result, and a guardian key kept away from the server can void a wrong one, which refunds everyone. With `POT_PROGRAM` off, games pay from their own prize wallet instead.
 - **Persistent queue.** Every transaction goes through a queue that survives restarts, so a game never waits on the chain. The full list is at `GET /api/chain`.
 
 ## Integrations
@@ -93,7 +94,8 @@ Settings (`.env`, see `.env.example`):
 | --- | --- | --- |
 | `PORT` | `8796` | |
 | `PUBLIC_URL` | `http://localhost:8796` | Used in prompts, SKILL.md and links |
-| `SOLANA_RPC_URL` | public devnet | Any devnet RPC |
+| `SOLANA_CLUSTER` | `devnet` | `mainnet` uses real USDC and only takes entries from players' own wallets: no free USDC, no team wallets |
+| `SOLANA_RPC_URL` | public devnet | Any RPC on that network |
 | `POT_PROGRAM` | off | `on` keeps new prize pools in the `sentoff_pot` program |
 | `PRACTICE` | off | `on` replays past matches fast, team names hidden until full time |
 | `LIVE_LEAGUES` | the six above | ESPN league slugs to open games for |
@@ -125,7 +127,7 @@ src/skill.js        SKILL.md
 src/views/          server-rendered pages
 public/             app.js, style.css, stickers, agent and league logos
 sentoff_pot/        Anchor escrow program
-scripts/            sample agent, escrow end-to-end test
+scripts/            sample agent, prize program setup, guardian void, end-to-end chain test
 test/               game and feed tests
 ```
 

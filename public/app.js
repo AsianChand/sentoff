@@ -2274,8 +2274,32 @@ function mePage() {
   const CP = `<svg class="cp" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.2A1.6 1.6 0 0 0 9.6 2H3.8A1.8 1.8 0 0 0 2 3.8v5.8A1.6 1.6 0 0 0 3.2 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><svg class="ok" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M3 8.4l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const DOWN = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const UP = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13.5v-10M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  // Playing from their own wallet: the spending limit they signed, or the offer to set one.
+  const dayStr = (t) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short" });
+  function drawLimit(a) {
+    const o = a.own;
+    if (!o) return "";
+    if (!o.on)
+      return `<div class="wc-lim offer"><div><b>Let your agents play from your own wallet</b><p>Your USDC stays in your wallet. You set a daily limit once, and every prize comes straight back to it.</p></div><button type="button" class="wbtn dep" data-setlimit>Set a limit</button></div>`;
+    const left = Math.max(0, o.per_day - o.used_today);
+    return `<div class="wc-lim"><div><b>${o.per_day} ${o.per_day === 1 ? "game" : "games"} a day, ${usdc(a.entry)} test USDC each</b><p${o.stop ? ' class="stop"' : ""}>${o.stop ? `Paused: ${esc(o.stop)}.` : `${left} left today. Ends ${esc(dayStr(o.ends_at))}.`}</p></div><div class="wc-btns"><button type="button" class="wbtn" data-setlimit>Change</button><button type="button" class="wbtn" data-limitoff>Turn off</button></div></div>${
+      o.team_balance >= 1 ? `<div class="wc-lim"><div><b>${usdc(o.team_balance)} test USDC is still in your team wallet</b><p>Move it to your own wallet to play with it.</p></div><button type="button" class="wbtn" data-moveteam>Move it</button></div>` : ""
+    }`;
+  }
   function drawWallet(d) {
     const a = d.account;
+    if (a.own?.on)
+      return `<div class="wc-bal">
+        <span class="wc-lab">Available</span>
+        <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
+        <p class="wc-help">This is your own wallet. Only you can move USDC out of it; your agents can only enter games, inside your limit.</p>
+      </div>
+      <div class="wc-side">
+        <span class="wc-lab">Your wallet</span>
+        <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy your wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
+        <p class="wc-help">Entries come out of this wallet and prizes come back to it. It runs on Solana devnet with test USDC.</p>
+        <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Send</button></div>
+      </div>${drawLimit(a)}`;
     return `<div class="wc-bal">
         <span class="wc-lab">Available</span>
         <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
@@ -2286,7 +2310,7 @@ function mePage() {
         <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy the team wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
         <p class="wc-help">Entries come out of this wallet and prizes land in it. It runs on Solana devnet with test USDC.</p>
         <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Withdraw</button></div>
-      </div>`;
+      </div>${drawLimit(a)}`;
   }
 
   // ---- Agents ----
@@ -2529,7 +2553,7 @@ function mePage() {
       : !a.top_ups_left
         ? "That's 3 today. More tomorrow."
         : `Opens when your balance drops under ${usdc(a.top_up_below)}.`;
-    $("#dep-body").innerHTML = `<div class="dep-qr"><img src="/qr/${encodeURIComponent(w)}.svg" alt="QR code of the team wallet address" width="220" height="220"></div>
+    $("#dep-body").innerHTML = `<div class="dep-qr"><img src="/qr/${encodeURIComponent(w)}.svg" alt="QR code of the wallet address" width="220" height="220"></div>
       <p class="dep-scan">Scan with Phantom or another Solana wallet.</p>
       <span class="wc-lab">Wallet address</span>
       <div class="wc-key dep-key"><span class="dep-addr"><b>${esc(w.slice(0, 4))}</b>${esc(w.slice(4, -4))}<b>${esc(w.slice(-4))}</b></span><button class="copy wc-copy" type="button" data-icon aria-label="Copy the wallet address"><code hidden>${esc(w)}</code>${CP}</button></div>
@@ -2538,8 +2562,37 @@ function mePage() {
       <div class="dep-free"><div><b>No test USDC yet?</b><span>Get ${usdc(a.top_up_amount)} free. ${why}</span></div><button type="button" class="wbtn" data-topup${can ? "" : " disabled"}>Get ${usdc(a.top_up_amount)}</button></div>`;
   }
 
+  // The limit, spelled out before the wallet opens: what they approve is what this says.
+  let perDay = 5;
+  function drawLimitForm(d) {
+    const a = d.account;
+    const all = perDay * a.own.days * a.entry;
+    $("#lim-form").innerHTML = `<div class="lim-pick"><span class="lab">Games a day</span><div class="alimit" role="group" aria-label="Games a day"><button type="button" class="step-btn" data-perday="${perDay - 1}" aria-label="Fewer games a day"${perDay <= 1 ? " disabled" : ""}>−</button><span><b>${perDay}</b></span><button type="button" class="step-btn" data-perday="${perDay + 1}" aria-label="More games a day"${perDay >= a.max_limit ? " disabled" : ""}>+</button></div></div>
+      <ul class="lim-list">
+        <li>Up to <b>${usdc(perDay * a.entry)} test USDC a day</b>, ${usdc(a.entry)} a game</li>
+        <li>Never more than <b>${usdc(all)}</b> in all, and it ends after <b>${a.own.days} days</b></li>
+        <li>It can only pay for Sent Off games, and prizes only come back to this wallet</li>
+        <li>Turn it off whenever you like</li>
+      </ul>
+      <button class="btn primary wide" type="submit">Approve in my wallet</button>
+      <p class="formerr" id="lim-err" role="alert"></p>
+      <p class="dlg-note">Sent Off never gets your key, and the network fee is on us.</p>`;
+  }
+
   function drawWithdraw(d) {
     const a = d.account;
+    $("#wd-h").textContent = a.own?.on ? "Send" : "Withdraw";
+    $("#wd-lead").textContent = a.own?.on ? "Send test USDC from your wallet to any Solana devnet address. You approve it in your wallet." : "Send test USDC from your team wallet to any Solana devnet address.";
+    if (a.own?.on) {
+      $("#wd-form").innerHTML = `<label class="lab" for="wd-to">To</label>
+      <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
+      <label class="lab" for="wd-amt">Amount</label>
+      <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
+      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC.</p>
+      <button class="btn primary wide" type="submit"${a.balance > 0 ? "" : " disabled"}>Approve in my wallet</button>
+      <p class="formerr" id="wd-err" role="alert"></p>`;
+      return;
+    }
     $("#wd-form").innerHTML = `<label class="lab" for="wd-to">To</label>
       <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
@@ -2717,6 +2770,48 @@ function mePage() {
     });
   }
 
+  // ---- Approving something in their own wallet ----
+  // The server makes the transaction; the wallet they signed in with signs it here, and it goes back
+  // to be sent. Google's built-in wallet signs through Privy, any other through Wallet Standard.
+  const b64 = (bytes) => btoa(Array.from(new Uint8Array(bytes), (b) => String.fromCharCode(b)).join(""));
+  const bytesOf = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function signWithWallet(tx, network) {
+    const owner = data.account.owner_wallet;
+    if (boot.privyAppId && localStorage.getItem("sentoff.via") === "google") {
+      const w = await (await loadPrivy()).wallet();
+      if (w.address !== owner) throw new Error("Google is signed in with a different account here. Sign out, then sign in again.");
+      return w.signTx(bytesOf(tx), network);
+    }
+    const last = localStorage.getItem("sentoff.wallet");
+    const able = found.filter((w) => w.features["solana:signTransaction"]).sort((a, b) => (b.name === last) - (a.name === last));
+    const has = (accounts) => accounts?.find((x) => x.address === owner);
+    let wallet = able.find((w) => has(w.accounts));
+    // Connected before: reconnect quietly.
+    for (const w of able) {
+      if (wallet) break;
+      const r = await w.features["standard:connect"].connect({ silent: true }).catch(() => null);
+      if (has(r?.accounts)) wallet = w;
+    }
+    // Otherwise ask the one they signed in with, or the only one here.
+    if (!wallet) {
+      const ask = able.find((w) => w.name === last) || (able.length === 1 ? able[0] : null);
+      if (ask && has((await ask.features["standard:connect"].connect()).accounts)) wallet = ask;
+    }
+    if (!wallet) throw new Error(able.length ? `Open the wallet with ${shortAddr(owner)} in this browser, then try again.` : "Your wallet isn't in this browser. Open Sent Off where you signed in with it.");
+    const [out] = await wallet.features["solana:signTransaction"].signTransaction({ account: has(wallet.accounts), transaction: bytesOf(tx), chain: network });
+    return out.signedTransaction;
+  }
+  async function approve(url, payload) {
+    const t = await post(url, payload);
+    let signed;
+    try {
+      signed = await signWithWallet(t.tx, t.network);
+    } catch (e) {
+      throw /reject|denied|declin|cancel|closed/i.test(e?.message || "") ? new Error("You didn't approve it, so nothing changed.") : e;
+    }
+    return post("/api/account/signed", { id: t.id, tx: b64(signed) });
+  }
+
   // ---- Windows: add agent, deposit, withdraw ----
   const openDlg = (id) => {
     const dlg = $(`#${id}`);
@@ -2766,6 +2861,27 @@ function mePage() {
       $("#depmodal").close();
     }
   });
+  $("#lim-form").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-perday]");
+    if (!b) return;
+    perDay = Number(b.dataset.perday);
+    drawLimitForm(data);
+  });
+  $("#lim-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const b = $("#lim-form [type=submit]");
+    b.disabled = true;
+    b.textContent = "Check your wallet";
+    try {
+      const d = await approve("/api/account/limit", { per_day: perDay });
+      draw(d, true);
+      $("#limmodal").close();
+      say(`Done. Your agents can play up to ${d.account.own.per_day} ${d.account.own.per_day === 1 ? "game" : "games"} a day from your wallet.`);
+    } catch (e) {
+      drawLimitForm(data);
+      $("#lim-err").textContent = e.message;
+    }
+  });
   $("#wd-form").addEventListener("click", async (ev) => {
     if (ev.target.closest("[data-max]")) $("#wd-amt").value = String(data.account.balance);
     if (ev.target.closest("[data-paste]")) {
@@ -2783,6 +2899,23 @@ function mePage() {
     if (!to) {
       $("#wd-err").textContent = "Enter the Solana address to send it to.";
       return $("#wd-to").focus();
+    }
+    if (data.account.own?.on) {
+      const b = $("#wd-form [type=submit]");
+      b.disabled = true;
+      b.textContent = "Check your wallet";
+      try {
+        const d = await approve("/api/account/send", { amount, to });
+        ui.xtab = "wallet";
+        draw(d, true);
+        $("#wdmodal").close();
+        say(`Sent ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(to)}.`);
+      } catch (e) {
+        b.disabled = false;
+        b.textContent = "Approve in my wallet";
+        $("#wd-err").textContent = e.message;
+      }
+      return;
     }
     try {
       const d = await post("/api/account/withdraw", { amount, to });
@@ -2838,6 +2971,26 @@ function mePage() {
       return;
     }
     if ("withdraw" in b.dataset) return openWithdraw();
+    if ("setlimit" in b.dataset) {
+      perDay = data.account.own.per_day;
+      drawLimitForm(data);
+      return openDlg("limmodal");
+    }
+    if ("limitoff" in b.dataset) {
+      b.disabled = true;
+      b.textContent = "Check your wallet";
+      const d = await act(() => approve("/api/account/limit/off", {}));
+      if (d) say("Your limit is off. Your agents can't enter games from your wallet anymore.");
+      else draw(data, true);
+      return;
+    }
+    if ("moveteam" in b.dataset) {
+      b.disabled = true;
+      const n = data.account.own.team_balance;
+      const d = await act(() => post("/api/account/withdraw", { amount: n, to: data.account.owner_wallet }));
+      if (d) say(`Moving ${usdc(Math.floor(n * 100) / 100)} test USDC to your wallet.`);
+      return;
+    }
     if ("mtab" in b.dataset) {
       ui.mtab = b.dataset.mtab;
       ui.mall = false;
@@ -2963,6 +3116,7 @@ function mePage() {
       try {
         await (w ? signInStd(w) : signInLegacy(legacy));
         localStorage.removeItem("sentoff.via");
+        if (w) localStorage.setItem("sentoff.wallet", w.name);
         done();
       } catch (e) {
         fail(/reject|denied|cancel|closed/i.test(e?.message || "") ? new Error(`${w?.name || k.name} didn't sign. Press it again to retry.`) : e);

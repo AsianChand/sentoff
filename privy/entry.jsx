@@ -7,7 +7,7 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef } from "react";
 import { PrivyProvider, usePrivy, useUser, useLoginWithOAuth, getIdentityToken } from "@privy-io/react-auth";
-import { useWallets, useSignMessage, useCreateWallet } from "@privy-io/react-auth/solana";
+import { useWallets, useSignMessage, useSignTransaction, useCreateWallet } from "@privy-io/react-auth/solana";
 
 const UNAVAILABLE = "Google sign in isn't available right now. Try a wallet, or try again in a minute.";
 let started = null;
@@ -38,6 +38,7 @@ function Bridge() {
   const { ready: privyReady, authenticated, user, logout } = usePrivy();
   const { wallets } = useWallets();
   const { signMessage } = useSignMessage();
+  const { signTransaction } = useSignTransaction();
   const { createWallet } = useCreateWallet();
   const { refreshUser } = useUser();
   const waiting = useRef(null);
@@ -57,7 +58,7 @@ function Bridge() {
   const { initOAuth } = useLoginWithOAuth({
     onError: (err) => fail(err === "exited_auth_flow" ? "Google sign in was closed." : "Google sign in didn't finish. Try again."),
   });
-  now.current = { authenticated, user, wallets, logout, signMessage, createWallet, refreshUser, initOAuth };
+  now.current = { authenticated, user, wallets, logout, signMessage, signTransaction, createWallet, refreshUser, initOAuth };
 
   // The wallet object itself, for the signing fallback: wait a little for it to load.
   const loaded = async (address) => {
@@ -78,6 +79,13 @@ function Bridge() {
       Promise.race([
         loaded(address).then((w) => now.current.signMessage({ message: bytes, wallet: w, options: { uiOptions: { showWalletUIs: false } } })).then((r) => r.signature),
         new Promise((_, reject) => setTimeout(() => reject(new Error("Google sign in didn't finish. Try again.")), 20_000)),
+      ]),
+    // Something they approved on the page (their spending limit, or sending USDC): the wallet signs
+    // it here in their browser. The page has already spelled out what it does.
+    signTx: (bytes, chain) =>
+      Promise.race([
+        loaded(address).then((w) => now.current.signTransaction({ transaction: bytes, wallet: w, chain, options: { uiOptions: { showWalletUIs: false } } })).then((r) => r.signedTransaction),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Your Google wallet took too long. Try again.")), 45_000)),
       ]),
   });
   const addressOf = (s) => linkedAddress(s.user) || pick(s.wallets, s.user)?.address || null;
@@ -155,7 +163,7 @@ function mount(appId) {
       appId={appId}
       config={{
         appearance: { theme: "#0c0c0c", accentColor: "#dff046", walletChainType: "solana-only" },
-        embeddedWallets: { solana: { createOnLogin: "users-without-wallets" }, ethereum: { createOnLogin: "off" } },
+        embeddedWallets: { solana: { createOnLogin: "all-users" }, ethereum: { createOnLogin: "off" } },
       }}
     >
       <Bridge />

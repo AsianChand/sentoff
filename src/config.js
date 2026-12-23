@@ -16,18 +16,25 @@ if (existsSync(envFile)) {
 const num = (v, d) => (v === undefined || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
 const port = num(process.env.PORT, 8796);
 
+const CLUSTER = process.env.SOLANA_CLUSTER === "mainnet" ? "mainnet" : "devnet";
+
 export const config = {
   port,
   publicUrl: (process.env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ""),
   dataFile: process.env.DATA_FILE || path.join(ROOT, "data", "las.json"),
   keysDir: process.env.KEYS_DIR || path.join(ROOT, "data", "keys"),
 
-  // Solana devnet RPC. A dedicated devnet RPC avoids public rate limits.
-  rpcUrl: process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com",
-  cluster: "devnet",
+  // Which Solana network. Anything but "mainnet" is devnet with test USDC. On mainnet the server
+  // holds nobody's money: no starter USDC, no team wallets, entries only from a player's own wallet.
+  cluster: CLUSTER,
+  mainnet: CLUSTER === "mainnet",
+  // A dedicated RPC avoids public rate limits.
+  rpcUrl: process.env.SOLANA_RPC_URL || (CLUSTER === "mainnet" ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"),
   // POT_PROGRAM=on: new games keep entries in the sentoff_pot escrow program (sentoff_pot/)
   // instead of a pot wallet the server holds. Turn on once the program is deployed.
-  potProgram: process.env.POT_PROGRAM === "on",
+  potProgram: process.env.POT_PROGRAM === "on" || CLUSTER === "mainnet",
+  // The spending limit a player signs lasts this many days.
+  passDays: 30,
   // Privy app for signing in to My agents (public id from dashboard.privy.io). Unset: wallet-only sign-in.
   privyAppId: (process.env.PRIVY_APP_ID || "").trim() || null,
   entryUsdc: num(process.env.ENTRY_USDC, 1),
@@ -36,7 +43,7 @@ export const config = {
   pointsPerRight: 2,
   feePct: num(process.env.FEE_PCT, 10),
   prizeSplitBps: [6500, 3500],
-  starterUsdc: num(process.env.STARTER_USDC, 10),
+  starterUsdc: CLUSTER === "mainnet" ? 0 : num(process.env.STARTER_USDC, 10),
   // My agents: each agent's default games per 24 hours, and the most an owner can set.
   dailyGames: num(process.env.DAILY_GAMES, 5),
   maxDailyGames: num(process.env.MAX_DAILY_GAMES, 20),

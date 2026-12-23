@@ -1,6 +1,8 @@
-// Solana devnet side. Every player gets a wallet with test USDC. Each game's entries sit in
-// escrow in the sentoff_pot program (POT_PROGRAM=on; older games use a pot wallet instead).
-// Entries, answer locks, results and payouts are real devnet transactions.
+// Solana side. Each game's entries sit in escrow in the sentoff_pot program (POT_PROGRAM=on; older
+// games use a pot wallet instead). Signed-in people's agents enter straight from their own wallet,
+// inside the spending limit (pass) they signed; the server never holds that wallet's key. On devnet,
+// players without a pass still get a wallet of test USDC. Entries, answer locks, results and payouts
+// are real transactions.
 // Work goes through a persistent queue so the game never waits on the chain.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +16,7 @@ import {
   createInitializeMint2Instruction,
   getMinimumBalanceForRentExemptMint,
   MINT_SIZE,
+  AccountLayout,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
 import { config } from "./config.js";
@@ -29,8 +32,9 @@ export { PublicKey };
 export const escrowOn = config.potProgram;
 export const POT_PROGRAM_ID = pot.POT_PROGRAM_ID;
 export const conn = new Connection(config.rpcUrl, "confirmed");
-export const explorerTx = (sig) => `https://solscan.io/tx/${sig}?cluster=devnet`;
-export const explorerAccount = (addr) => `https://solscan.io/account/${addr}?cluster=devnet`;
+const NET = config.mainnet ? "" : "?cluster=devnet";
+export const explorerTx = (sig) => `https://solscan.io/tx/${sig}${NET}`;
+export const explorerAccount = (addr) => `https://solscan.io/account/${addr}${NET}`;
 
 function loadKey(file) {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(file, "utf8"))));
@@ -46,8 +50,10 @@ function keyFile(name) {
 }
 
 export const server = keyFile("server");
-const mintKey = keyFile("mint");
-export const mint = mintKey.publicKey;
+// Real USDC on mainnet; on devnet, a test token only this server can mint.
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const mintKey = config.mainnet ? null : keyFile("mint");
+export const mint = config.mainnet ? new PublicKey(USDC) : mintKey.publicKey;
 
 export const newWallet = () => {
   const k = Keypair.generate();
@@ -69,7 +75,7 @@ async function refreshBalance() {
     status.lastError = `RPC: ${err.message}`;
   }
   // Public airdrops are rate-limited; try now and then, never in a loop.
-  if (!status.faucetClosed && status.sol !== null && status.sol < 0.3 && Date.now() - status.airdropAt > 15 * 60_000) {
+  if (!config.mainnet && !status.faucetClosed && status.sol !== null && status.sol < 0.3 && Date.now() - status.airdropAt > 15 * 60_000) {
     status.airdropAt = Date.now();
     try {
       const sig = await conn.requestAirdrop(server.publicKey, LAMPORTS_PER_SOL);
@@ -90,6 +96,7 @@ async function ensureMint() {
   if (db.chain.mint === mint.toBase58() && status.ready) return true;
   const info = await conn.getAccountInfo(mint);
   if (!info) {
+    if (config.mainnet) throw new Error("the RPC doesn't have the USDC mint: check SOLANA_RPC_URL");
     const lamports = await getMinimumBalanceForRentExemptMint(conn);
     const tx = new Transaction().add(
       SystemProgram.createAccount({ fromPubkey: server.publicKey, newAccountPubkey: mint, space: MINT_SIZE, lamports, programId: TOKEN_PROGRAM_ID }),
@@ -136,6 +143,88 @@ async function openTickets(gameId) {
   const potAddr = pot.potAddress(REF(), gameId);
   const list = await conn.getProgramAccounts(pot.POT_PROGRAM_ID, { filters: [{ dataSize: pot.TICKET_SIZE }, { memcmp: { offset: 8, bytes: potAddr.toBase58() } }] });
   return list.map((a) => pot.decodeTicket(a.account.data));
+}
+
+
+// The program's settings, read from the chain (kept a minute): the treasury the fee goes to.
+let potConfigSeen = null;
+export async function potConfig() {
+  if (potConfigSeen && Date.now() - potConfigSeen.at < 60_000) return potConfigSeen;
+  const info = await conn.getAccountInfo(pot.configAddress);
+  if (!info) throw new Error("the prize program isn't set up yet (scripts/pot-setup.mjs)");
+  return (potConfigSeen = { ...pot.decodeConfig(info.data), at: Date.now() });
+}
+
+// What someone's own wallet lets their agents spend, straight from the chain: the pass they signed,
+// and their USDC. `allowance` is what's left of the total they approved, `used` today's games.
+export async function readPass(owner) {
+  const [passInfo, tokenInfo] = await conn.getMultipleAccountsInfo([pot.passAddress(owner), ata(owner)]);
+  const t = tokenInfo?.owner.equals(TOKEN_PROGRAM_ID) ? AccountLayout.decode(tokenInfo.data) : null;
+  const usdc = t ? Number(t.amount) / 10 ** DECIMALS : 0;
+  if (!passInfo) return { owner, usdc, hasToken: !!t, on: false, at: Date.now() };
+  const p = pot.decodePass(passInfo.data);
+  const approved = t && t.delegateOption === 1 && t.delegate.equals(pot.passAddress(owner)) ? Number(t.delegatedAmount) / 10 ** DECIMALS : 0;
+  const today = Math.floor(Date.now() / 86400_000);
+  return { owner, usdc, hasToken: !!t, on: true, payer: p.payer, perDay: p.perDay, maxEntry: Number(p.maxEntry) / 10 ** DECIMALS, allowance: approved, expiresAt: p.expiresAt * 1000, used: p.day === today ? p.used : 0, at: Date.now() };
+}
+
+// A transaction for someone to sign in their own wallet. The server pays the network fee and signs
+// its part first, so what comes back must be byte for byte what we made (sendSigned checks).
+async function forOwner(owner, ixs) {
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const tx = new Transaction({ feePayer: server.publicKey, blockhash, lastValidBlockHeight }).add(...ixs);
+  tx.partialSign(server);
+  return { owner, message: tx.serializeMessage(), blockhash, lastValidBlockHeight, tx: tx.serialize({ requireAllSignatures: false }).toString("base64") };
+}
+const ataIx = (owner) => createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(owner), new PublicKey(owner), mint);
+// On mainnet we don't pay to open people's token accounts: the wallet needs USDC first.
+export const passTx = (owner, { perDay, maxEntry, allowance, expiresAt }) =>
+  forOwner(owner, [
+    ...(config.mainnet ? [] : [ataIx(owner)]),
+    pot.setPass({ owner, ownerToken: ata(owner), mint, payer: server.publicKey, perDay, maxEntry: units(maxEntry), allowance: units(allowance), expiresAt: Math.floor(expiresAt / 1000) }),
+  ]);
+export const closePassTx = (owner, payer) => forOwner(owner, [pot.closePass({ owner, ownerToken: ata(owner), payer })]);
+export const sendTx = (owner, to, amount) =>
+  forOwner(owner, [...(config.mainnet ? [] : [ataIx(to)]), createTransferCheckedInstruction(ata(owner), mint, ata(to), new PublicKey(owner), units(amount), DECIMALS)]);
+export const hasUsdcAccount = async (owner) => !!(await conn.getAccountInfo(ata(owner)));
+
+export async function sendSigned(issued, signedB64) {
+  let tx;
+  try {
+    tx = Transaction.from(Buffer.from(String(signedB64), "base64"));
+  } catch {
+    throw new Error("That isn't a signed transaction.");
+  }
+  if (!Buffer.from(tx.serializeMessage()).equals(Buffer.from(issued.message))) throw new Error("Your wallet changed the transaction, so it wasn't sent.");
+  if (!tx.verifySignatures(true)) throw new Error("The signature is missing. Approve it in your wallet.");
+  const { blockhash, lastValidBlockHeight } = issued;
+  return sendAndConfirmRawTransaction(conn, tx.serialize(), { signature: b58(tx.signature), blockhash, lastValidBlockHeight }, { commitment: "confirmed" });
+}
+
+// What the engine does when the chain disagrees with it: an entry that can't go through, a result
+// the guardian voided. Set by engine.js.
+export const hooks = { entryFailed() {}, voided() {} };
+// The entry can never land as it is (the pass ran out, the wallet is empty): no point in retrying.
+class Refused extends Error {}
+// Prizes are held until the pot's release time.
+class NotYet extends Error {
+  constructor(message, at) {
+    super(message);
+    this.at = at;
+  }
+}
+const heldUntil = (state) => {
+  if (state.status === "settled" && Date.now() < state.releaseAt * 1000 + 5000) throw new NotYet("prizes are held until the release time", state.releaseAt * 1000 + 6000);
+};
+// Why someone's own wallet can't cover an entry, or null.
+export function passBlock(p, entry) {
+  if (!p?.on) return "there's no spending limit set";
+  if (p.expiresAt <= Date.now()) return "the spending limit has ended";
+  if (entry > p.maxEntry) return `the limit is ${p.maxEntry} USDC a game`;
+  if (p.used >= p.perDay) return p.perDay === 1 ? "the limit is 1 game a day, and today's is used" : `the limit is ${p.perDay} games a day, and today's are used`;
+  if (p.allowance < entry) return "the total the limit allows is used up";
+  if (p.usdc < entry) return "the wallet doesn't have enough USDC";
+  return null;
 }
 
 // What the escrow pays at settle, in micro-USDC: the game's prize plan (ref.awards and ref.fee),
@@ -185,6 +274,15 @@ async function executeEscrow(op, game, player) {
       return sendAndConfirmTransaction(conn, tx, [server]);
     }
     case "pot_entry": {
+      if (op.ref.owner) {
+        // From the human's own wallet: only the server signs, and the program checks their pass.
+        const ticket = pot.ticketAddress(potAddr, player.wallet);
+        if (await conn.getAccountInfo(ticket)) return lastSig(ticket);
+        if (op.finalCheck) throw new Refused("the entry didn't go through");
+        const why = passBlock(await readPass(op.ref.owner), op.ref.amount);
+        if (why) throw new Refused(why);
+        return sendAndConfirmTransaction(conn, new Transaction().add(pot.enterWithPass({ referee: REF(), mint, gameId, agent: player.wallet, owner: op.ref.owner, ownerToken: ata(op.ref.owner) })), [server]);
+      }
       const owner = fromSecret(player.secret);
       const ticket = pot.ticketAddress(potAddr, owner.publicKey);
       if (await conn.getAccountInfo(ticket)) return lastSig(ticket);
@@ -206,9 +304,8 @@ async function executeEscrow(op, game, player) {
       const prizeOf = new Map(plan.awards.map((a) => [a.ticket.player.toBase58(), a.micro]));
       const due = (t) => prizeOf.get(t.player.toBase58()) ?? 0n;
       const marks = tickets.filter((t) => due(t) !== t.prize).map((t) => pot.markWinner({ referee: REF(), gameId, player: t.player, prize: due(t) }));
-      const feeToken = ata(REF().toBase58());
       const txs = chunk(marks, 8).map((part) => new Transaction().add(...part));
-      txs.push(new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(REF(), feeToken, REF(), mint), pot.settle({ referee: REF(), mint, gameId, fee: plan.fee, feeToken })));
+      txs.push(new Transaction().add(pot.settle({ referee: REF(), gameId, fee: plan.fee })));
       return sendAll(txs);
     }
     case "pot_cancel": {
@@ -221,6 +318,12 @@ async function executeEscrow(op, game, player) {
       const state = await potState(gameId);
       if (!state) return lastSig(potAddr); // already closed
       if (state.status === "open") throw new Error("pot has no result yet");
+      heldUntil(state);
+      // The guardian voided the result while the prizes were held: everyone gets their entry back.
+      if (state.status === "refunding" && op.ref.payouts.some((x) => !x.refund)) {
+        hooks.voided(game);
+        op.ref.payouts = game.payouts;
+      }
       const wallets = new Set(op.ref.payouts.map((x) => store.data().players[x.playerId]?.wallet).filter(Boolean));
       const due = (await openTickets(gameId)).filter((t) => wallets.has(t.player.toBase58()) && (state.status === "refunding" || t.won));
       if (!due.length) return lastSig(potAddr);
@@ -230,7 +333,8 @@ async function executeEscrow(op, game, player) {
       const state = await potState(gameId);
       if (!state) return lastSig(potAddr);
       if (state.status === "open") throw new Error("pot has no result yet");
-      // Pay anyone still owed, close losing tickets, then close the pot.
+      heldUntil(state);
+      // Pay anyone still owed, close losing tickets, send the fee to the treasury, then close the pot.
       const left = await openTickets(gameId);
       const owed = left.filter((t) => state.status === "refunding" || t.won);
       const losers = state.status === "settled" ? left.filter((t) => !t.won) : [];
@@ -238,8 +342,11 @@ async function executeEscrow(op, game, player) {
         ...chunk(owed, 4).map((part) => new Transaction().add(...part.flatMap((t) => claimIxs(gameId, t)))),
         ...chunk(losers, 10).map((part) => new Transaction().add(...part.map((t) => pot.closeTicket({ referee: REF(), gameId, player: t.player })))),
       ];
-      const refToken = ata(REF().toBase58());
-      txs.push(new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(REF(), refToken, REF(), mint), pot.closePot({ referee: REF(), mint, gameId, refereeToken: refToken })));
+      const { treasury } = await potConfig();
+      const treasuryToken = ata(treasury);
+      const last = new Transaction().add(ataIx(treasury));
+      if (state.fee > 0n) last.add(pot.takeFee({ referee: REF(), mint, gameId, treasuryToken }));
+      txs.push(last.add(pot.closePot({ referee: REF(), mint, gameId, treasuryToken })));
       return sendAll(txs);
     }
     default:
@@ -288,10 +395,12 @@ async function execute(op) {
   const account = op.ref.accountId ? db.accounts?.[op.ref.accountId] : null;
   const tag = game ? `game=${game.id}` : "";
   if (op.kind.startsWith("pot_")) return executeEscrow(op, game, player);
+  // Everything below moves test USDC with keys this server holds. None of it exists on mainnet.
+  if (config.mainnet && op.kind !== "memo") throw new Refused(`${op.kind} is devnet only`);
   switch (op.kind) {
     case "fund": {
       // A player's own wallet, or a My agents team wallet.
-      const holder = account || player;
+      const holder = op.ref.to ? { wallet: op.ref.to } : account || player;
       const who = account ? `account=${account.id}` : `player=${player.id}`;
       const tx = new Transaction().add(
         createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(holder.wallet), new PublicKey(holder.wallet), mint),
@@ -429,14 +538,22 @@ async function run() {
         if (err instanceof StillPending) {
           next.attempts--; // waiting to learn whether the last send landed
           next.retryAt = Date.now() + 15_000;
+        } else if (err instanceof NotYet) {
+          next.attempts--;
+          next.error = null;
+          status.lastError = null;
+          next.retryAt = err.at;
+        } else if (err instanceof Refused) {
+          next.status = "failed";
+          status.lastError = null;
         } else if (noSol) {
           status.ready = status.ready && status.sol > 0;
           pausedUntil = Date.now() + 30_000;
           next.attempts--; // not the op's fault
-        } else if (next.attempts >= 6 && next.sent && !next.finalCheck) {
+        } else if (next.attempts >= 6 && (next.sent || next.ref.owner) && !next.finalCheck) {
           // Out of tries, but the last send may have landed: check it once more before giving up.
           next.finalCheck = true;
-          next.retryAt = Date.now() + 30_000;
+          next.retryAt = Date.now() + (next.sent ? 30_000 : 90_000); // past the life of any blockhash
         } else if (next.attempts >= 6) {
           next.status = "failed";
           console.error(`[sentoff] chain op ${next.kind} failed for good: ${next.error}`);
@@ -449,6 +566,7 @@ async function run() {
         } else {
           next.retryAt = Date.now() + 2000 * 2 ** next.attempts;
         }
+        if (next.status === "failed" && next.kind === "pot_entry") hooks.entryFailed(next, msg);
       }
       store.save();
     }
@@ -493,7 +611,7 @@ export function start() {
 export const summary = () => {
   const txs = store.data().chain.txs;
   return {
-    cluster: "devnet",
+    cluster: config.cluster,
     serverWallet: server.publicKey.toBase58(),
     mint: mint.toBase58(),
     sol: status.sol,
@@ -557,7 +675,7 @@ function describe(op, db) {
       return { ...base, type: "Result locked", detail: `Prizes set for ${n} ${n === 1 ? "winner" : "winners"}${fee}` };
     }
     case "pot_cancel":
-      return { ...base, type: "Refunds opened", detail: "Match called off, every entry can be claimed back" };
+      return { ...base, type: "Refunds opened", detail: "Every entry goes back" };
     case "pot_claim": {
       const list = op.ref.payouts || [];
       const total = Number(list.reduce((s, x) => s + x.amount, 0).toFixed(6));
@@ -582,7 +700,7 @@ export function ledger(limit = 12) {
   const pots = Object.values(db.games).filter((g) => (g.status === "open" || g.status === "live") && (g.kind !== "practice" || config.practiceOn));
   const lastSealed = done.find((o) => o.kind === "memo" && / locked answers_sha256=/.test(o.ref.text));
   return {
-    cluster: "devnet",
+    cluster: config.cluster,
     state: status.sol === null ? "checking" : status.sol >= MIN_SOL ? "live" : "waiting",
     sol: status.sol,
     confirmed: done.length,

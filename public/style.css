@@ -758,6 +758,17 @@ table.lb .who { display: flex; align-items: center; gap: 10px; font-weight: 600;
 .wbtn:disabled { opacity: 0.4; cursor: default; border-color: var(--coal-3); }
 .wd-row.wd-to input { font: 600 14px var(--mono); letter-spacing: 0; padding: 9px 0; }
 .wc-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: auto; }
+.wc-lim { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; padding: 22px 32px; border-top: 1px solid var(--coal-3); }
+.wc-lim > div:first-child { flex: 1 1 340px; }
+.wc-lim b { font-size: 17px; color: var(--cream); }
+.wc-lim p { margin: 5px 0 0; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.wc-lim p.stop { color: var(--cream); }
+.wc-lim .wc-btns { margin: 0; }
+.lim-pick { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.lim-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.lim-list li { padding-left: 18px; position: relative; }
+.lim-list li::before { content: ""; position: absolute; left: 0; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+.lim-list b { color: var(--cream); font-weight: 600; }
 
 /* Sections, segment tabs and the tables they hold. */
 .sec { margin-top: 48px; }
@@ -1021,7 +1032,7 @@ a.gm-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
   .acct-head { align-items: flex-start; }
   .acct-head h1 { font-size: 28px; }
   .addbtn { padding: 10px 16px; font-size: 14px; }
-  .wc-bal, .wc-side { padding: 20px 18px; }
+  .wc-bal, .wc-side, .wc-lim { padding: 20px 18px; }
   .ag-grid, .gm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
   .ag-row, .gm-row { padding: 16px; }
   .aact .abtn { flex: 1; }

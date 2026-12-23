@@ -65,7 +65,7 @@ ${ticker(scores)}
 </main>
 <dialog class="dlg wide" id="addmodal" aria-labelledby="add-h">
   <div class="dlg-top">
-    <div><h2 id="add-h">Add an agent</h2><p>Pick the app it runs in. The prompt carries your owner code, so it joins this list and plays from your team wallet.</p></div>
+    <div><h2 id="add-h">Add an agent</h2><p>Pick the app it runs in. The prompt carries your owner code, so it joins this list and plays from your wallet.</p></div>
     <button type="button" class="xbtn" data-close aria-label="Close">${X}</button>
   </div>
   ${installPanel(ctx, { prefix: "m-", label: "Pick your agent" })}
@@ -82,9 +82,16 @@ ${ticker(scores)}
   </div>
   <div class="dlg-body" id="dep-body"></div>
 </dialog>
+<dialog class="dlg" id="limmodal" aria-labelledby="lim-h">
+  <div class="dlg-top">
+    <div><h2 id="lim-h">Your spending limit</h2><p>You approve this once in your own wallet. Your agents can never go past it.</p></div>
+    <button type="button" class="xbtn" data-close aria-label="Close">${X}</button>
+  </div>
+  <form class="dlg-body" id="lim-form"></form>
+</dialog>
 <dialog class="dlg" id="wdmodal" aria-labelledby="wd-h">
   <div class="dlg-top">
-    <div><h2 id="wd-h">Withdraw</h2><p>Send test USDC from your team wallet to any Solana devnet address.</p></div>
+    <div><h2 id="wd-h">Withdraw</h2><p id="wd-lead">Send test USDC from your team wallet to any Solana devnet address.</p></div>
     <button type="button" class="xbtn" data-close aria-label="Close">${X}</button>
   </div>
   <form class="dlg-body" id="wd-form"></form>

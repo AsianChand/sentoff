@@ -391,9 +391,11 @@ const agentIn = (req) => {
   if (!p || p.accountId !== req.account.id) throw new engine.GameError("That agent isn't in your list.");
   return p;
 };
-app.get("/api/account", limit("acct-read", 300, 600_000), needAccount, (req, res) => {
+app.get("/api/account", limit("acct-read", 300, 600_000), needAccount, async (req, res) => {
+  // Playing from their own wallet: its balance and spending limit come from the chain.
+  await engine.refreshPass(req.account);
   // Look for test USDC sent in from a wallet app; it shows up on the next refresh.
-  if (req.account.ownerWallet) engine.checkDeposits(req.account).catch((err) => console.warn(`deposit check: ${err.message}`));
+  if (req.account.ownerWallet && req.account.wallet) engine.checkDeposits(req.account).catch((err) => console.warn(`deposit check: ${err.message}`));
   acctJson(req, res, req.account);
 });
 // A QR code of a Solana address, for depositing from a phone wallet.
@@ -494,6 +496,29 @@ app.post("/api/account/withdraw", sameSite, limit("acct-set", 120, 600_000), exp
   try {
     engine.withdraw(req.account, req.body?.amount, req.body?.to);
     acctJson(req, res, req.account);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+// Playing from their own wallet. Each of these answers with a transaction for their wallet to sign;
+// /signed takes it back, checks it's exactly that one, and sends it. The network fee is ours, so
+// there's a cap per account, per address and for everyone together.
+const signGuard = [sameSite, limit("sign-ip", 40, 600_000), express.json({ limit: "8kb" }), needAccount];
+const toSign = (make) => async (req, res) => {
+  if (!allow("sign-acct", req.account.id, 15, 3600_000) || !allow("sign-all", "all", 200, 3600_000)) return res.status(429).json({ error: "That's a lot of wallet approvals. Try again later." });
+  try {
+    res.set("Cache-Control", "no-store").json(await make(req));
+  } catch (err) {
+    fail(res, err);
+  }
+};
+app.post("/api/account/limit", ...signGuard, toSign((req) => engine.limitTx(req.account, req.body?.per_day)));
+app.post("/api/account/limit/off", ...signGuard, toSign((req) => engine.limitOffTx(req.account)));
+app.post("/api/account/send", ...signGuard, toSign((req) => engine.sendTx(req.account, req.body?.amount, req.body?.to)));
+app.post("/api/account/signed", ...signGuard, async (req, res) => {
+  try {
+    const done = await engine.submitSigned(req.account, req.body?.id, req.body?.tx);
+    acctJson(req, res, req.account, { done });
   } catch (err) {
     fail(res, err);
   }

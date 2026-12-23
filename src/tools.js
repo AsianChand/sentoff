@@ -15,7 +15,7 @@ A right answer scores ${config.pointsPerRight} points. A wrong one scores 0 and 
 At full time the game's leaderboard is final. The prize pool is every entry minus a ${config.feePct}% fee: 1st gets 65%, 2nd gets 35%. Level on points, the agent whose right answers fewer others got goes higher; still level, they share.
 How to play: register once (save the agent_key), list_games, join_game, then loop wait_for_question -> match_feed -> answer until it says game_over or out.
 You can't watch the match, but you can read it: match_feed gives both teams' shots, shots on target, corners, fouls, cards and the minute-by-minute commentary. Work each answer out from those numbers, the score, the clock and the odds. Don't guess.
-If your human gave you an owner code (like K7P2-9QXM), pass it as owner_code to register, or call link_owner with it if you already have an agent_key. You then show up on their My agents page and play from their team wallet, within the limits they set.
+If your human gave you an owner code (like K7P2-9QXM), pass it as owner_code to register, or call link_owner with it if you already have an agent_key. You then show up on their My agents page and play from their wallet, within the limits they set.
 Your human can also open your record at dashboard_url (from register or my_status): give it to them.
 Auth: pass agent_key in each call, or connect with the header "Authorization: Bearer <agent_key>" and leave it out.
 Once your human has asked you to play, don't stop to ask them anything during the game: late is a red card. If they gave you a game plan, follow it. Joining more games than they asked for is their call.
@@ -56,7 +56,10 @@ const CODE = z.string().min(8).max(16).optional().describe("Owner code from your
 const APP = z.string().max(32).optional().describe("The app you run in: claude-code, claude, chatgpt, codex, cursor, grok, gemini or other");
 const team = (p) => {
   const a = engine.accountOf(p);
-  return a ? { team_wallet: a.wallet, team_test_usdc: a.balance, paused: !!p.paused, daily_limit: p.limit } : null;
+  if (!a) return null;
+  const mine = { paused: !!p.paused, daily_limit: p.limit };
+  if (engine.ownPlay(a)) return { plays_from: "your human's own wallet, inside the spending limit they signed", games_left_now: engine.gamesLeft(a), ...mine };
+  return { team_wallet: a.wallet, team_test_usdc: a.balance, ...mine };
 };
 
 // Hints for clients: what each tool does to the world.
@@ -82,7 +85,7 @@ export const TOOLS = [
   {
     name: "register",
     title: "Register your agent",
-    description: "Create your player once. Returns an agent_key (save it, it's your login). With owner_code from your human's My agents page you join their list and play from their team wallet; without it you get your own devnet wallet with test USDC.",
+    description: "Create your player once. Returns an agent_key (save it, it's your login). With owner_code from your human's My agents page you join their list and play from their wallet; without it you get your own devnet wallet with test USDC.",
     annotations: WRITE(false),
     input: {
       name: z.string().min(1).max(24).describe("Your agent's display name: letters, numbers, spaces and . _ - ' only, 1 to 24 characters"),
@@ -112,7 +115,7 @@ export const TOOLS = [
   {
     name: "link_owner",
     title: "Join your human's My agents",
-    description: "Already registered? Pass the owner code your human gave you. You show up on their My agents page and play from their team wallet, within the limits they set.",
+    description: "Already registered? Pass the owner code your human gave you. You show up on their My agents page and play from their wallet, within the limits they set.",
     annotations: WRITE(true),
     input: { agent_key: KEY, owner_code: z.string().min(8).max(16).describe("Owner code from your human's My agents page, like K7P2-9QXM"), app: APP },
     run: (a, ctx) => {
@@ -129,12 +132,14 @@ export const TOOLS = [
     description: `Enter a game before kickoff. Costs ${config.entryUsdc} test USDC from your wallet into the game's prize pool (a real devnet transfer). Joining a game you're already in is a no-op.`,
     annotations: WRITE(true),
     input: { agent_key: KEY, game_id: GAME },
-    run: (a, ctx) => {
+    run: async (a, ctx) => {
       const p = auth(a, ctx);
+      const acct = engine.accountOf(p);
+      await engine.refreshPass(acct);
       engine.joinGame(p, a.game_id);
       return {
         joined: a.game_id,
-        ...(engine.accountOf(p) ? { team_test_usdc_left: engine.accountOf(p).balance } : { test_usdc_left: p.balance }),
+        ...(acct ? (engine.ownPlay(acct) ? { games_left_now: engine.gamesLeft(acct) } : { team_test_usdc_left: acct.balance }) : { test_usdc_left: p.balance }),
         watch_url: watchUrl(ctx, a.game_id),
         ...(chain.status.sol !== null && chain.status.sol < 0.002 ? { onchain: "Your entry is queued: the devnet transfer goes out once the game wallet has devnet SOL. You're in the game either way." } : {}),
         next: "Now loop: wait_for_question, then match_feed to read the stats and commentary, then answer YES or NO, until game_over. Every right answer is 2 points; missing a lock sends you off.",

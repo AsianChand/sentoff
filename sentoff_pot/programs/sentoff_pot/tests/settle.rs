@@ -1,13 +1,15 @@
-//! Settle tests for the pot program on LiteSVM: fixed prizes, the fee cap, refunds.
+//! Tests for the pot program on LiteSVM: fixed prizes, the fee cap, refunds, player passes, the
+//! hold, and what a stolen server key can't do.
 //! `anchor build` writes target/deploy/sentoff_pot.so first; then `anchor test` (or `cargo test`).
 use anchor_lang::{
     prelude::Pubkey,
-    solana_program::{instruction::Instruction, program_pack::Pack, system_instruction, system_program},
+    solana_program::{bpf_loader_upgradeable, clock::Clock, instruction::{AccountMeta, Instruction}, program_option::COption, program_pack::Pack, system_instruction, system_program},
     AccountDeserialize, InstructionData, ToAccountMetas,
 };
+use anchor_spl::associated_token::{self, get_associated_token_address};
 use anchor_spl::token::{spl_token, TokenAccount};
 use litesvm::LiteSVM;
-use sentoff_pot::{accounts, instruction, Pot, Status, FEE_PCT};
+use sentoff_pot::{accounts, instruction, Config, Pass, Pot, Settings, Status, FEE_PCT};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
@@ -22,9 +24,18 @@ struct Player {
     payout_token: Pubkey,
 }
 
+/// Someone signed in with their own wallet: their agents play from it on a pass.
+struct Owner {
+    kp: Keypair,
+    token: Pubkey,
+}
+
 struct Env {
     svm: LiteSVM,
     referee: Keypair,
+    admin: Keypair,
+    guardian: Keypair,
+    treasury: Pubkey,
     mint: Pubkey,
     fee_token: Pubkey,
 }
@@ -36,7 +47,15 @@ impl Env {
         let referee = Keypair::new();
         svm.airdrop(&referee.pubkey(), 100_000_000_000).unwrap();
         let mint = Keypair::new();
-        let mut env = Env { svm, referee, mint: mint.pubkey(), fee_token: Pubkey::default() };
+        // The admin is the program's upgrade authority: write it into the program data account.
+        let admin = Keypair::new();
+        svm.airdrop(&admin.pubkey(), 100_000_000_000).unwrap();
+        let data_key = Self::program_data();
+        let mut data = svm.get_account(&data_key).unwrap();
+        data.data[12] = 1;
+        data.data[13..45].copy_from_slice(admin.pubkey().as_ref());
+        svm.set_account(data_key, data).unwrap();
+        let mut env = Env { svm, referee, admin, guardian: Keypair::new(), treasury: Keypair::new().pubkey(), mint: mint.pubkey(), fee_token: Pubkey::default() };
         let len = spl_token::state::Mint::LEN;
         let rent = env.svm.minimum_balance_for_rent_exemption(len);
         let r = env.referee.pubkey();
@@ -48,8 +67,125 @@ impl Env {
             &[&mint],
         )
         .unwrap();
-        env.fee_token = env.token_account(&r, 0);
+        env.fee_token = env.token_account(&env.treasury.clone(), 0);
+        let ix = env.init_config(&env.admin.pubkey(), env.settings());
+        let admin = env.admin.insecure_clone();
+        env.send(&[ix], &[&admin]).unwrap();
         env
+    }
+
+    fn program_data() -> Pubkey {
+        Pubkey::find_program_address(&[sentoff_pot::ID.as_ref()], &bpf_loader_upgradeable::ID).0
+    }
+    fn settings(&self) -> Settings {
+        Settings { referee: self.referee.pubkey(), guardian: self.guardian.pubkey(), treasury: self.treasury, max_entry: 5 * ENTRY, hold_secs: 0, paused: false }
+    }
+    fn init_config(&self, authority: &Pubkey, settings: Settings) -> Instruction {
+        self.ix(
+            accounts::InitConfig {
+                authority: *authority,
+                config: config(),
+                mint: self.mint,
+                program: sentoff_pot::ID,
+                program_data: Self::program_data(),
+                system_program: system_program::ID,
+            },
+            instruction::InitConfig { settings },
+        )
+    }
+    fn set_config(&mut self, settings: Settings) -> Result<(), String> {
+        let admin = self.admin.insecure_clone();
+        let ix = self.ix(accounts::SetConfig { config: config(), admin: admin.pubkey() }, instruction::SetConfig { settings });
+        self.send(&[ix], &[&admin])
+    }
+    fn hold(&mut self, hold_secs: i64) {
+        let s = Settings { hold_secs, ..self.settings() };
+        self.set_config(s).unwrap();
+    }
+    fn now(&self) -> i64 {
+        self.svm.get_sysvar::<Clock>().unix_timestamp
+    }
+    fn wait(&mut self, secs: i64) {
+        let mut c = self.svm.get_sysvar::<Clock>();
+        c.unix_timestamp += secs;
+        self.svm.set_sysvar(&c);
+    }
+
+    /// The wallet's usual token account, holding START.
+    fn owner(&mut self) -> Owner {
+        let kp = Keypair::new();
+        let token = self.ata(&kp.pubkey(), START);
+        Owner { kp, token }
+    }
+    fn ata(&mut self, owner: &Pubkey, amount: u64) -> Pubkey {
+        let r = self.referee.pubkey();
+        let token = get_associated_token_address(owner, &self.mint);
+        let create = Instruction {
+            program_id: associated_token::ID,
+            accounts: vec![
+                AccountMeta::new(r, true),
+                AccountMeta::new(token, false),
+                AccountMeta::new_readonly(*owner, false),
+                AccountMeta::new_readonly(self.mint, false),
+                AccountMeta::new_readonly(system_program::ID, false),
+                AccountMeta::new_readonly(spl_token::ID, false),
+            ],
+            data: vec![1],
+        };
+        let mut ixs = vec![create];
+        if amount > 0 {
+            ixs.push(spl_token::instruction::mint_to(&spl_token::ID, &self.mint, &token, &r, &[], amount).unwrap());
+        }
+        self.send(&ixs, &[]).unwrap();
+        token
+    }
+    fn set_pass(&self, o: &Owner, per_day: u16, max_entry: u64, allowance: u64, expires_at: i64) -> Instruction {
+        self.ix(
+            accounts::SetPass {
+                config: config(),
+                pass: pass(&o.kp.pubkey()),
+                owner: o.kp.pubkey(),
+                owner_token: o.token,
+                mint: self.mint,
+                payer: self.referee.pubkey(),
+                token_program: spl_token::ID,
+                system_program: system_program::ID,
+            },
+            instruction::SetPass { per_day, max_entry, allowance, expires_at },
+        )
+    }
+    fn close_pass(&self, o: &Owner) -> Instruction {
+        self.ix(
+            accounts::ClosePass { pass: pass(&o.kp.pubkey()), owner: o.kp.pubkey(), owner_token: o.token, payer: self.referee.pubkey(), token_program: spl_token::ID },
+            instruction::ClosePass {},
+        )
+    }
+    fn enter_with_pass(&self, game: [u8; 32], o: &Owner, agent: &Pubkey) -> Instruction {
+        self.ix(
+            accounts::EnterWithPass {
+                config: config(),
+                pot: self.pot(game),
+                vault: self.vault(game),
+                ticket: self.ticket(game, agent),
+                pass: pass(&o.kp.pubkey()),
+                owner_token: o.token,
+                mint: self.mint,
+                referee: self.referee.pubkey(),
+                token_program: spl_token::ID,
+                system_program: system_program::ID,
+            },
+            instruction::EnterWithPass { agent: *agent },
+        )
+    }
+    fn void(&mut self, game: [u8; 32], signer: &Keypair) -> Result<(), String> {
+        let ix = self.ix(accounts::VoidPot { config: config(), pot: self.pot(game), signer: signer.pubkey() }, instruction::VoidPot {});
+        self.send(&[ix], &[signer])
+    }
+    fn take_fee(&self, game: [u8; 32]) -> Instruction {
+        self.ix(
+            accounts::TakeFee { config: config(), pot: self.pot(game), vault: self.vault(game), treasury_token: self.fee_token, mint: self.mint, token_program: spl_token::ID },
+            instruction::TakeFee {},
+        )
     }
 
     /// Send with the referee paying (and signing). Err carries the error and the logs.
@@ -105,6 +241,7 @@ impl Env {
     fn open(&mut self, game: [u8; 32], kickoff: i64) {
         let ix = self.ix(
             accounts::OpenPot {
+                config: config(),
                 referee: self.referee.pubkey(),
                 mint: self.mint,
                 pot: self.pot(game),
@@ -125,6 +262,7 @@ impl Env {
         let payout_token = self.token_account(&payout, 0);
         let ix = self.ix(
             accounts::Enter {
+                config: config(),
                 pot: self.pot(game),
                 vault: self.vault(game),
                 ticket: self.ticket(game, &kp.pubkey()),
@@ -150,14 +288,7 @@ impl Env {
 
     fn settle(&self, game: [u8; 32], fee: u64) -> Instruction {
         self.ix(
-            accounts::Settle {
-                pot: self.pot(game),
-                vault: self.vault(game),
-                fee_token: self.fee_token,
-                mint: self.mint,
-                referee: self.referee.pubkey(),
-                token_program: spl_token::ID,
-            },
+            accounts::Settle { pot: self.pot(game), vault: self.vault(game), referee: self.referee.pubkey() },
             instruction::Settle { fee },
         )
     }
@@ -195,9 +326,10 @@ impl Env {
     fn close_pot(&self, game: [u8; 32]) -> Instruction {
         self.ix(
             accounts::ClosePot {
+                config: config(),
                 pot: self.pot(game),
                 vault: self.vault(game),
-                referee_token: self.fee_token,
+                treasury_token: self.fee_token,
                 mint: self.mint,
                 referee: self.referee.pubkey(),
                 token_program: spl_token::ID,
@@ -207,11 +339,25 @@ impl Env {
     }
 }
 
+fn config() -> Pubkey {
+    Pubkey::find_program_address(&[b"config"], &sentoff_pot::ID).0
+}
+fn pass(owner: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"pass", owner.as_ref()], &sentoff_pot::ID).0
+}
+
 fn fails(res: Result<(), String>, error: &str) {
     match res {
         Ok(()) => panic!("should have failed with {error}"),
         Err(logs) => assert!(logs.contains(error), "expected {error}, got:\n{logs}"),
     }
+}
+
+/// Creating an account that exists. Devnet and mainnet say "already in use"; this LiteSVM's system
+/// program doesn't know the newer create instruction Anchor uses, so it says "invalid instruction".
+fn refuses_twice(res: Result<(), String>) {
+    let logs = res.expect_err("should not be created twice");
+    assert!(logs.contains("already in use") || logs.contains("invalid instruction data"), "got:\n{logs}");
 }
 
 /// What the referee may take from `n` entries: FEE_PCT, rounded down.
@@ -235,8 +381,11 @@ fn two_agents_split_the_pool_65_35_after_the_fee() {
     env.send(&ixs, &[]).unwrap();
     let s = env.state(g);
     assert_eq!((s.status, s.winners, s.awarded, s.fee), (Status::Settled, 2, first + second, fee));
-    assert_eq!(env.balance(&env.fee_token), fee, "the fee goes to the fee destination at settle");
+    assert_eq!(env.balance(&env.fee_token), 0, "nothing moves at settle");
+    env.send(&[env.take_fee(g)], &[]).unwrap();
+    assert_eq!(env.balance(&env.fee_token), fee, "the fee goes to the treasury");
     assert_eq!(env.balance(&env.vault(g)), first + second, "the prizes stay in the vault");
+    fails(env.send(&[env.take_fee(g)], &[]), "FeeTaken");
 
     // Each prize only goes to the payout address its player fixed at entry.
     fails(env.send(&[env.claim(g, &a.kp.pubkey(), &a.token)], &[]), "WrongPayout");
@@ -277,7 +426,8 @@ fn a_tie_shares_second_place() {
     assert_eq!(env.balance(&d.token), START - ENTRY);
 
     fails(env.send(&[env.close_pot(g)], &[]), "TicketsOpen");
-    env.send(&[env.close_ticket(g, &d.kp.pubkey()), env.close_pot(g)], &[]).unwrap();
+    fails(env.send(&[env.close_ticket(g, &d.kp.pubkey()), env.close_pot(g)], &[]), "FeeNotTaken");
+    env.send(&[env.close_ticket(g, &d.kp.pubkey()), env.take_fee(g), env.close_pot(g)], &[]).unwrap();
     assert_eq!(env.balance(&env.fee_token), fee);
 }
 
@@ -365,6 +515,7 @@ fn rejects_amounts_that_dont_add_up() {
     fails(env.send(&[env.settle(g, max_fee(3) + 5)], &[]), "FeeTooHigh");
     fails(env.send(&[env.mark(g, &ka, 1_755_005), env.settle(g, max_fee(3))], &[]), "AmountsDontAddUp");
     env.send(&[env.settle(g, max_fee(3))], &[]).unwrap();
+    env.send(&[env.take_fee(g)], &[]).unwrap();
     assert_eq!(env.balance(&env.fee_token), max_fee(3));
     assert_eq!(env.balance(&env.vault(g)), 2_700_005);
     fails(env.send(&[env.mark(g, &ka, 1)], &[]), "NotOpen");
@@ -400,4 +551,250 @@ fn rejects_a_non_entrant() {
 
     assert_eq!(env.state(g).winners, 0);
     assert_eq!(env.state(g).status, Status::Open);
+}
+
+// ---- Playing from your own wallet, on a pass ----
+
+#[test]
+fn agents_play_from_the_owners_wallet_and_prizes_go_back_to_it() {
+    let mut env = Env::new();
+    let g = [20; 32];
+    env.open(g, 0);
+    let o = env.owner();
+    let (one, two) = (Keypair::new().pubkey(), Keypair::new().pubkey());
+    fails(env.send(&[env.enter_with_pass(g, &o, &one)], &[]), "AccountNotInitialized"); // no pass, no entry
+
+    let until = env.now() + 30 * 86_400;
+    env.send(&[env.set_pass(&o, 5, ENTRY, 4 * ENTRY, until)], &[&o.kp]).unwrap();
+    // Two of their agents in one match, and neither entry needs the owner's signature.
+    env.send(&[env.enter_with_pass(g, &o, &one)], &[]).unwrap();
+    env.send(&[env.enter_with_pass(g, &o, &two)], &[]).unwrap();
+    assert_eq!(env.balance(&o.token), START - 2 * ENTRY);
+    refuses_twice(env.send(&[env.enter_with_pass(g, &o, &one)], &[])); // one entry each
+    assert_eq!((env.balance(&o.token), env.state(g).entrants), (START - 2 * ENTRY, 2));
+
+    env.send(&[env.mark(g, &one, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+    env.send(&[env.claim(g, &one, &o.token)], &[]).unwrap();
+    assert_eq!(env.balance(&o.token), START - 2 * ENTRY + 1_800_000);
+}
+
+#[test]
+fn a_pass_stops_at_every_limit() {
+    let mut env = Env::new();
+    let o = env.owner();
+    let now = env.now();
+    let agent = || Keypair::new().pubkey();
+    for (per_day, max, allow, until) in [(0, ENTRY, ENTRY, now + 60), (51, ENTRY, ENTRY, now + 60), (1, 0, ENTRY, now + 60), (1, ENTRY, ENTRY - 1, now + 60), (1, ENTRY, ENTRY, now), (1, ENTRY, ENTRY, now + 91 * 86_400)] {
+        fails(env.send(&[env.set_pass(&o, per_day, max, allow, until)], &[&o.kp]), "BadPass");
+    }
+
+    // Games a day, and it starts again the next day.
+    let g = [21; 32];
+    env.open(g, now);
+    env.send(&[env.set_pass(&o, 2, ENTRY, 3 * ENTRY, now + 30 * 86_400)], &[&o.kp]).unwrap();
+    for _ in 0..2 {
+        env.send(&[env.enter_with_pass(g, &o, &agent())], &[]).unwrap();
+    }
+    fails(env.send(&[env.enter_with_pass(g, &o, &agent())], &[]), "DailyLimit");
+    env.wait(86_400);
+    env.send(&[env.enter_with_pass(g, &o, &agent())], &[]).unwrap();
+    // The total: three entries allowed in all. The third used up the approval, so the token program
+    // no longer lets the pass move anything.
+    fails(env.send(&[env.enter_with_pass(g, &o, &agent())], &[]), "owner does not match");
+    assert_eq!(env.balance(&o.token), START - 3 * ENTRY);
+
+    // The largest entry: this pass allows less than the match costs.
+    env.wait(86_400);
+    let until = env.now() + 3600;
+    env.send(&[env.set_pass(&o, 5, ENTRY - 1, 5 * ENTRY, until)], &[&o.kp]).unwrap();
+    fails(env.send(&[env.enter_with_pass(g, &o, &agent())], &[]), "EntryTooBig");
+
+    // The end date.
+    env.send(&[env.set_pass(&o, 5, ENTRY, 5 * ENTRY, until)], &[&o.kp]).unwrap();
+    env.wait(3600);
+    fails(env.send(&[env.enter_with_pass(g, &o, &agent())], &[]), "PassExpired");
+}
+
+#[test]
+fn the_owner_can_take_the_pass_back() {
+    let mut env = Env::new();
+    let g = [22; 32];
+    env.open(g, 0);
+    let o = env.owner();
+    let until = env.now() + 3600;
+    env.send(&[env.set_pass(&o, 5, ENTRY, 5 * ENTRY, until)], &[&o.kp]).unwrap();
+    env.send(&[env.close_pass(&o)], &[&o.kp]).unwrap();
+    fails(env.send(&[env.enter_with_pass(g, &o, &Keypair::new().pubkey())], &[]), "AccountNotInitialized");
+    let acc = env.svm.get_account(&o.token).unwrap();
+    let t = spl_token::state::Account::unpack(&acc.data).unwrap();
+    assert_eq!((t.delegate, t.delegated_amount), (COption::None, 0), "the wallet's approval is gone too");
+
+    // Only its owner can sign or close a pass.
+    let thief = env.owner();
+    let mut ix = env.set_pass(&o, 50, ENTRY, 5 * ENTRY, until);
+    ix.accounts[2].pubkey = thief.kp.pubkey();
+    fails(env.send(&[ix], &[&thief.kp]), "ConstraintSeeds");
+    let mut ix = env.set_pass(&thief, 50, ENTRY, 5 * ENTRY, until);
+    ix.accounts[3].pubkey = o.token; // their pass, someone else's money
+    fails(env.send(&[ix], &[&thief.kp]), "ConstraintTokenOwner");
+}
+
+#[test]
+fn a_pass_only_works_for_the_real_game() {
+    let mut env = Env::new();
+    let o = env.owner();
+    let victim = env.owner();
+    let until = env.now() + 3600;
+    for x in [&o, &victim] {
+        env.send(&[env.set_pass(x, 5, ENTRY, 5 * ENTRY, until)], &[&x.kp]).unwrap();
+    }
+    let g = [23; 32];
+    env.open(g, 0);
+
+    // A stranger can't open a match of their own to pull entries into.
+    let real = env.referee.insecure_clone();
+    env.referee = Keypair::new();
+    env.svm.airdrop(&env.referee.pubkey(), 10_000_000_000).unwrap();
+    let fake = [24; 32];
+    let ix = env.ix(
+        accounts::OpenPot { config: config(), referee: env.referee.pubkey(), mint: env.mint, pot: env.pot(fake), vault: env.vault(fake), token_program: spl_token::ID, system_program: system_program::ID },
+        instruction::OpenPot { game: fake, game_id: "fake".into(), entry: ENTRY, kickoff: 0 },
+    );
+    fails(env.send(&[ix], &[]), "NotReferee");
+    env.referee = real;
+
+    // One person's pass can't spend another person's USDC.
+    let mut ix = env.enter_with_pass(g, &o, &Keypair::new().pubkey());
+    ix.accounts[5].pubkey = victim.token;
+    fails(env.send(&[ix], &[]), "WrongPayout");
+
+    // Entries can't be larger than the game's own cap.
+    let ix = env.ix(
+        accounts::OpenPot { config: config(), referee: env.referee.pubkey(), mint: env.mint, pot: env.pot(fake), vault: env.vault(fake), token_program: spl_token::ID, system_program: system_program::ID },
+        instruction::OpenPot { game: fake, game_id: "fake".into(), entry: 5 * ENTRY + 1, kickoff: 0 },
+    );
+    fails(env.send(&[ix], &[]), "EntryTooBig");
+
+    // The admin replaces a stolen server key: the old one can't use anyone's pass again.
+    let s = Settings { referee: Keypair::new().pubkey(), ..env.settings() };
+    env.set_config(s).unwrap();
+    fails(env.send(&[env.enter_with_pass(g, &o, &Keypair::new().pubkey())], &[]), "NotReferee");
+}
+
+// ---- A wrong result can be stopped before anyone is paid ----
+
+#[test]
+fn prizes_wait_and_the_guardian_can_void_the_result() {
+    let mut env = Env::new();
+    env.hold(1800);
+    let g = [25; 32];
+    let now = env.now();
+    env.open(g, now);
+    let (honest, thief) = (env.owner(), env.owner());
+    let (a, b) = (Keypair::new().pubkey(), Keypair::new().pubkey());
+    for (o, agent) in [(&honest, &a), (&thief, &b)] {
+        env.send(&[env.set_pass(o, 5, ENTRY, 5 * ENTRY, now + 86_400)], &[&o.kp]).unwrap();
+        env.send(&[env.enter_with_pass(g, o, agent)], &[]).unwrap();
+    }
+
+    // A stolen server key names itself the winner. Nothing can leave the vault during the hold.
+    env.send(&[env.mark(g, &b, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+    fails(env.send(&[env.claim(g, &b, &thief.token)], &[]), "OnHold");
+    fails(env.send(&[env.take_fee(g)], &[]), "OnHold");
+    fails(env.send(&[env.close_ticket(g, &a)], &[]), "OnHold");
+    fails(env.send(&[env.cancel(g)], &[]), "NotOpen");
+    // Neither the server nor a stranger can void; the guardian can, and everyone gets their entry.
+    let referee = env.referee.insecure_clone();
+    fails(env.void(g, &referee), "NotGuardian");
+    let guardian = env.guardian.insecure_clone();
+    env.void(g, &guardian).unwrap();
+    env.wait(1800);
+    env.send(&[env.claim(g, &a, &honest.token), env.claim(g, &b, &thief.token), env.close_pot(g)], &[]).unwrap();
+    assert_eq!([env.balance(&honest.token), env.balance(&thief.token), env.balance(&env.fee_token)], [START, START, 0]);
+
+    // Once the hold is over the prizes are final: even the guardian can't take them back.
+    let g = [26; 32];
+    let now = env.now();
+    env.open(g, now);
+    for (o, agent) in [(&honest, &a), (&thief, &b)] {
+        env.send(&[env.enter_with_pass(g, o, agent)], &[]).unwrap();
+    }
+    env.send(&[env.mark(g, &a, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+    env.wait(1799);
+    fails(env.send(&[env.claim(g, &a, &honest.token)], &[]), "OnHold");
+    env.wait(1);
+    fails(env.void(g, &guardian), "AlreadyReleased");
+    env.send(&[env.claim(g, &a, &honest.token), env.take_fee(g), env.close_ticket(g, &b), env.close_pot(g)], &[]).unwrap();
+    assert_eq!(env.balance(&honest.token), START - ENTRY + 1_800_000);
+    assert_eq!(env.balance(&env.fee_token), max_fee(2));
+}
+
+#[test]
+fn the_fee_only_goes_to_the_treasury_and_prizes_to_the_usual_account() {
+    let mut env = Env::new();
+    let g = [27; 32];
+    env.open(g, 0);
+    let o = env.owner();
+    let (a, b) = (Keypair::new().pubkey(), Keypair::new().pubkey());
+    let until = env.now() + 3600;
+    env.send(&[env.set_pass(&o, 5, ENTRY, 5 * ENTRY, until)], &[&o.kp]).unwrap();
+    env.send(&[env.enter_with_pass(g, &o, &a), env.enter_with_pass(g, &o, &b)], &[]).unwrap();
+    env.send(&[env.mark(g, &a, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+
+    let r = env.referee.pubkey();
+    let servers = env.token_account(&r, 0);
+    let mut ix = env.take_fee(g);
+    ix.accounts[3].pubkey = servers;
+    fails(env.send(&[ix], &[]), "NotTreasury");
+    // A stranger can't send a prize to some other account of the winner's, where they won't look.
+    let hidden = env.token_account(&o.kp.pubkey(), 0);
+    let stranger = Keypair::new();
+    env.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let send = |env: &mut Env, to: &Pubkey| {
+        let mut ix = env.claim(g, &a, to);
+        ix.accounts[5].is_signer = false;
+        let tx = Transaction::new_signed_with_payer(&[ix], Some(&stranger.pubkey()), &[&stranger], env.svm.latest_blockhash());
+        env.svm.send_transaction(tx).map(|_| ()).map_err(|e| e.meta.logs.join("\n"))
+    };
+    fails(send(&mut env, &hidden), "WrongPayout");
+    send(&mut env, &o.token).unwrap();
+}
+
+#[test]
+fn only_the_admin_changes_the_settings() {
+    let mut env = Env::new();
+    let r = env.referee.insecure_clone();
+    // Set up once, and only by the upgrade authority.
+    refuses_twice(env.send(&[env.init_config(&r.pubkey(), env.settings())], &[]));
+    let ix = env.ix(accounts::SetConfig { config: config(), admin: r.pubkey() }, instruction::SetConfig { settings: env.settings() });
+    fails(env.send(&[ix], &[]), "NotAdmin");
+    let bad = Settings { guardian: r.pubkey(), ..env.settings() };
+    fails(env.set_config(bad), "BadKey"); // the server can't be its own guardian
+    let bad = Settings { hold_secs: 48 * 3600 + 1, ..env.settings() };
+    fails(env.set_config(bad), "BadHold");
+
+    // Paused: no new matches and no entries.
+    let g = [28; 32];
+    env.open(g, 0);
+    let o = env.owner();
+    let until = env.now() + 3600;
+    env.send(&[env.set_pass(&o, 5, ENTRY, 5 * ENTRY, until)], &[&o.kp]).unwrap();
+    let s = Settings { paused: true, ..env.settings() };
+    env.set_config(s).unwrap();
+    fails(env.send(&[env.enter_with_pass(g, &o, &Keypair::new().pubkey())], &[]), "Paused");
+
+    // Handing the admin over takes both sides.
+    let new = Keypair::new();
+    let admin = env.admin.insecure_clone();
+    let accept = |env: &Env, k: &Pubkey| env.ix(accounts::AcceptAdmin { config: config(), new_admin: *k }, instruction::AcceptAdmin {});
+    fails(env.send(&[accept(&env, &new.pubkey())], &[&new]), "NotAdmin");
+    let ix = env.ix(accounts::SetConfig { config: config(), admin: admin.pubkey() }, instruction::ProposeAdmin { new_admin: new.pubkey() });
+    env.send(&[ix], &[&admin]).unwrap();
+    env.send(&[accept(&env, &new.pubkey())], &[&new]).unwrap();
+    let s = env.settings();
+    fails(env.set_config(s), "NotAdmin");
+    let acc = env.svm.get_account(&config()).unwrap();
+    assert_eq!(Config::try_deserialize(&mut acc.data.as_slice()).unwrap().admin, new.pubkey());
+    let acc = env.svm.get_account(&pass(&o.kp.pubkey())).unwrap();
+    assert_eq!(Pass::try_deserialize(&mut acc.data.as_slice()).unwrap().owner, o.kp.pubkey());
 }

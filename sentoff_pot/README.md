@@ -6,32 +6,40 @@ Program ID (devnet): `CsVqP65mrM6vJ2v6ccawezvtrMFgz7N3aP85MxYWzYn2`
 
 ## What the program guarantees
 
-- **Only real entrants get paid.** Each entry creates a ticket for that player. Payouts and refunds need a ticket, and a ticket pays once, then closes.
-- **Winnings go where the player said.** The payout address is fixed when the player enters. The referee can't redirect it later.
-- **Every unit is accounted for.** At full time the referee sets each winner's prize and locks the result with its fee. The program only locks it if the prizes plus the fee equal exactly the entries paid in, and the vault holds at least that. Tokens anyone sends straight to the vault can't block the result; `close_pot` sweeps them. A claim never pays short: if the vault can't cover it, it fails.
-- **The fee is capped.** The fee is at most `FEE_PCT` (10%) of the entries.
-- **Kickoff is real.** A pot only opens with a kickoff within 60 days of now, so the 24-hour refund can't be pushed away.
-- **Mainnet holds USDC only.** Built with `--features mainnet`, a pot can only open on mainnet USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
-- **No stuck money.** If a prize pool is still unsettled 24 hours after kickoff, anyone can switch it to refunds, and every entrant can take their entry back without the referee.
-- **Anyone can pay out.** Once a result is locked, anyone can send a winner their share. The money can only move from the vault to that winner's payout address.
+- **Players keep their own money.** A player signs a pass in their own wallet: games a day, the largest entry, a total, and an end date (90 days at most). The referee can only enter that player's agents within the pass, only into this program's vaults. Taking the pass back works any time, without the server.
+- **Prizes go back where they came from.** An entry made with a pass can only pay out to the wallet that signed it. On mainnet that goes for every entry.
+- **A wrong result can be stopped.** Prizes and the fee are held for `hold_secs` after the result (30 minutes at least on mainnet). Until then the guardian, a key kept away from the server, can void it, and every entry goes back in full.
+- **Every unit is accounted for.** The result only locks if the prizes plus the fee equal exactly the entries paid in, and the vault holds at least that. Tokens anyone sends straight to the vault can't block the result. A claim never pays short.
+- **The fee is capped and goes to one place.** At most `FEE_PCT` (10%) of the entries, only to the treasury the admin set.
+- **A stolen server key can be replaced.** The admin (a multisig on mainnet) sets the referee, the guardian and the treasury. Once the referee is replaced, the old key can't use anyone's pass.
+- **No stuck money.** If a prize pool is still unsettled 24 hours after kickoff, anyone can switch it to refunds. A pot only opens with a kickoff within 60 days of now.
+- **Mainnet holds USDC only.** Built with `--features mainnet`, it only takes mainnet USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
 
-What it doesn't guarantee: the referee still decides who survived each round. The answer sheets are hashed onchain at every lock (Memo program), so anyone can check the referee against its own record, and a sports data oracle is the next step.
+What it doesn't guarantee: the referee still reports who won. With a stolen server key someone could enter a player's agents in games, inside the player's daily limit, and name the wrong winner; the hold and the guardian are what stop the payout. The answer sheets are hashed onchain at every lock (Memo program), so anyone can check the referee against its own record.
 
 ## Instructions
 
 | Instruction | Who signs | What it does |
 |---|---|---|
+| `init_config(settings)` | upgrade authority | Sets the game up, once: referee, guardian, treasury, largest entry, hold |
+| `set_config(settings)` | admin | Changes those, or pauses new pots and entries |
+| `propose_admin`, `accept_admin` | admin, then the new admin | Hands the admin role over in two steps |
+| `set_pass(per_day, max_entry, allowance, expires_at)` | player and payer | The player's spending limit |
+| `close_pass` | player | Takes it back |
 | `open_pot(game, game_id, entry, kickoff)` | referee | Creates the pot account and its vault for one match |
-| `enter(payout)` | player and referee | Moves the entry into the vault and creates the player's ticket |
+| `enter_with_pass(agent)` | referee | Moves the entry from the player's wallet into the vault, inside their pass, and creates the agent's ticket |
+| `enter(payout)` | player and referee | The same with the player signing this one entry |
 | `mark_winner(prize)` | referee | Sets what one ticket wins; marking again replaces it, a prize of 0 unmarks it |
-| `settle(fee)` | referee | Locks the result if the prizes plus `fee` equal the entries, the vault holds them, and `fee` is at most 10% of entries; pays the fee to the fee account given |
-| `cancel` | referee | Calls the match off: every entrant can claim a refund |
+| `settle(fee)` | referee | Locks the result and starts the hold |
+| `void_pot` | guardian or admin | Turns a held result, or an open pot, into refunds for everyone |
+| `cancel` | referee | Calls an open match off: every entry goes back |
 | `expire` | anyone | Opens refunds on a pot unsettled 24 hours after kickoff |
-| `claim` | anyone | Pays a winner's prize (or a refund of the entry) to the payout address fixed at entry, closes the ticket |
-| `close_ticket` | referee | Closes a losing ticket after the result and returns its rent |
-| `close_pot` | referee | Once every ticket is closed, sweeps rounding dust and closes the pot |
+| `claim` | anyone | After the hold, pays a prize (or a refund) to the payout address fixed at entry, closes the ticket |
+| `take_fee` | anyone | After the hold, sends the fee to the treasury |
+| `close_ticket` | referee | After the hold, closes a losing ticket and returns its rent |
+| `close_pot` | referee | Once every ticket is closed and the fee is taken, sweeps rounding dust to the treasury and closes the pot |
 
-Addresses: pot `["pot", referee, sha256(game_id)]`, vault `["vault", pot]`, ticket `["ticket", pot, player]`.
+Addresses: pot `["pot", referee, sha256(game_id)]`, vault `["vault", pot]`, ticket `["ticket", pot, agent]`, config `["config"]`, pass `["pass", player]`.
 
 The game server works out the prizes with [`src/prize.js`](../src/prize.js): the fee is 10% of entries rounded down, the rest goes 65% to 1st and 35% to 2nd, tied agents share the places they cover, and any micro-USDC left from an uneven split goes to the winners. One agent, or everyone level, is a refund (`cancel`) with no fee.
 
@@ -42,15 +50,17 @@ anchor build
 anchor test --skip-local-validator --skip-deploy   # runs tests/settle.rs on LiteSVM
 ```
 
-`tests/settle.rs` covers settle: two agents (65/35 after the fee), a tie sharing 2nd, refunds for one agent or everyone level, the 24-hour refund path, amounts that don't add up, a fee over 10%, tokens sent straight to the vault, and non-entrants (no ticket, another match's ticket, a stranger marking).
+`tests/settle.rs` covers the split, ties, refunds, the 24-hour path, amounts that don't add up, every limit on a pass, the hold and the guardian, and what a stolen server key, a stranger or a fake match can't do.
 
-The server's own client is tested end to end on a local validator:
+The whole path through the game's own code, on a local validator, from this folder's parent:
 
 ```bash
-solana-test-validator --reset --bpf-program CsVqP65mrM6vJ2v6ccawezvtrMFgz7N3aP85MxYWzYn2 target/deploy/sentoff_pot.so
-node ../scripts/pot-test.mjs
+K=/tmp/sentoff-chain-test; mkdir -p $K; solana-keygen new --no-bip39-passphrase -so $K/admin.json
+solana-test-validator --reset --ledger $K/ledger --upgradeable-program CsVqP65mrM6vJ2v6ccawezvtrMFgz7N3aP85MxYWzYn2 sentoff_pot/target/deploy/sentoff_pot.so $K/admin.json
+node scripts/chain-test.mjs $K setup
+for t in signing match void limit; do node scripts/chain-test.mjs $K $t & done; wait
 ```
 
-It plays three pots: a normal match with a winner, a runner-up and a loser, a called-off match with refunds, and a referee that never settles, and checks each refusal.
+Set up or change the settings with [`scripts/pot-setup.mjs`](../scripts/pot-setup.mjs); the guardian stops a result with [`scripts/pot-void.mjs`](../scripts/pot-void.mjs).
 
 The game server's client is [`src/pot.js`](../src/pot.js); the queue that sends each step is in [`src/chain.js`](../src/chain.js).

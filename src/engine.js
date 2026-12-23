@@ -69,7 +69,9 @@ export function register({ kind = "agent", name, model, payoutWallet, ownerCode,
   if (acct) roomFor(acct);
   const key = store.secret();
   const id = store.newId(kind === "human" ? "hum" : "agt");
+  // The address names this agent's ticket onchain. On mainnet nothing is ever kept in it, so its key isn't either.
   const w = chain.newWallet();
+  if (config.mainnet) w.secret = null;
   const p = {
     id,
     kind: kind === "human" ? "human" : "agent",
@@ -86,7 +88,7 @@ export function register({ kind = "agent", name, model, payoutWallet, ownerCode,
     createdAt: Date.now(),
     stats: { games: 0, played: 0, points: 0, right: 0, wins: 0, top2: 0, winnings: 0 },
   };
-  if (!acct) p.fundOp = chain.enqueue("fund", { playerId: id, amount: config.starterUsdc });
+  if (!acct && config.starterUsdc) p.fundOp = chain.enqueue("fund", { playerId: id, amount: config.starterUsdc });
   db().players[id] = p;
   tokenIndex.set(p.tokenHash, id);
   viewIndex.set(p.viewKey, id);
@@ -177,12 +179,12 @@ function forgetToken(a, h) {
 export function createAccount() {
   const token = store.secret();
   const id = store.newId("acc");
-  const w = chain.newWallet();
+  const w = config.mainnet ? { wallet: null, secret: null } : chain.newWallet();
   let code;
   do code = store.ownerCode();
   while (codeIndex.has(code));
   const a = { id, tokens: [], tokenAt: {}, code, wallet: w.wallet, secret: w.secret, balance: config.starterUsdc, createdAt: Date.now(), agents: [], humanId: null, ownerWallet: null, topups: [] };
-  a.fundOp = chain.enqueue("fund", { accountId: id, amount: config.starterUsdc });
+  if (config.starterUsdc) a.fundOp = chain.enqueue("fund", { accountId: id, amount: config.starterUsdc });
   accounts()[id] = a;
   addToken(a, token);
   codeIndex.set(code, id);
@@ -266,14 +268,113 @@ export function removeAgent(acct, p) {
   return { revoked: true };
 }
 
-// Devnet only: refill an empty team wallet with test USDC, at most 3 times a day.
+// ---- Playing from your own wallet ----
+// A signed-in person can let their agents play straight from the wallet they signed in with (Google's
+// built-in one, Phantom, any other). They sign a spending limit once; the pot program holds everyone
+// to it, ours included, and prizes can only go back to that wallet. We keep no key and no balance:
+// acct.pass is only what the chain said last time we looked.
+export const ownPlay = (acct) => !!(config.potProgram && acct?.ownerWallet && acct.pass?.on && acct.pass.owner === acct.ownerWallet);
+export async function refreshPass(acct, maxAge = 10_000) {
+  if (process.env.CHAIN_OFF || !config.potProgram || !acct?.ownerWallet) return;
+  if (acct.pass?.owner === acct.ownerWallet && Date.now() - acct.pass.at < maxAge) return;
+  const owner = acct.ownerWallet;
+  try {
+    const pass = await chain.readPass(owner);
+    if (acct.ownerWallet === owner) acct.pass = pass;
+    store.save();
+  } catch (err) {
+    console.warn(`[sentoff] spending limit check: ${err.message}`);
+  }
+}
+// The pass, less the entries on their way that the last look may have missed.
+function passNow(acct) {
+  const p = acct.pass;
+  const n = chain.opsFor((o) => o.kind === "pot_entry" && o.ref.owner === p.owner && (o.status === "pending" || (o.status === "done" && o.doneAt > p.at))).length;
+  const less = (x) => Math.max(0, Number((x - n * config.entryUsdc).toFixed(6)));
+  return { ...p, usdc: less(p.usdc), allowance: less(p.allowance || 0), used: (p.used || 0) + n };
+}
+
+// How many more games an account's agents can join on its spending limit right now. Agents get this
+// number, never the balance or address of their human's own wallet.
+export function gamesLeft(acct) {
+  const p = passNow(acct);
+  if (chain.passBlock(p, config.entryUsdc)) return 0;
+  return Math.min(p.perDay - p.used, Math.floor(p.usdc / config.entryUsdc), Math.floor(p.allowance / config.entryUsdc));
+}
+
+// Things for the person to sign in their own wallet. The server makes the transaction, their wallet
+// signs it, and only that exact transaction is sent. Each is good for one use, for two minutes.
+const toSign = new Map();
+async function issue(acct, kind, made, detail = {}) {
+  for (const [id, t] of toSign) if (Date.now() - t.at > 120_000) toSign.delete(id);
+  const id = store.secret();
+  toSign.set(id, { acctId: acct.id, kind, made, detail, at: Date.now() });
+  return { id, tx: made.tx, network: config.mainnet ? "solana:mainnet" : "solana:devnet" };
+}
+const needsOwn = (acct) => {
+  if (!config.potProgram) throw new GameError("Playing from your own wallet isn't on yet.");
+  if (!acct.ownerWallet) throw new GameError("Sign in first.");
+};
+export async function limitTx(acct, perDay) {
+  needsOwn(acct);
+  const n = Math.round(Number(perDay));
+  if (!(n >= 1 && n <= config.maxDailyGames)) throw new GameError(`Pick a limit from 1 to ${config.maxDailyGames} games a day.`);
+  if (config.mainnet) {
+    // We pay the network fee, so only for a wallet that can really play.
+    await refreshPass(acct, 0);
+    if (!(acct.pass?.usdc >= config.entryUsdc)) throw new GameError(`Add at least ${config.entryUsdc} USDC to your wallet first.`);
+  }
+  const limit = { perDay: n, maxEntry: config.entryUsdc, allowance: n * config.passDays * config.entryUsdc, expiresAt: Date.now() + config.passDays * 86400_000 };
+  return issue(acct, "limit", await chain.passTx(acct.ownerWallet, limit));
+}
+export async function limitOffTx(acct) {
+  needsOwn(acct);
+  await refreshPass(acct, 0);
+  if (!acct.pass?.on) throw new GameError("There's no spending limit to turn off.");
+  return issue(acct, "limit-off", await chain.closePassTx(acct.ownerWallet, acct.pass.payer));
+}
+export async function sendTx(acct, amount, to) {
+  needsOwn(acct);
+  const dest = String(to ?? "").trim();
+  if (dest === acct.ownerWallet) throw new GameError("That's this wallet. Send it to another address.");
+  checkDest(dest);
+  const n = Math.floor(Number(amount) * 100) / 100;
+  if (!(n > 0)) throw new GameError("Enter an amount above 0.");
+  await refreshPass(acct, 0);
+  if (!acct.pass || n > acct.pass.usdc) throw new GameError(`You can send up to ${acct.pass?.usdc ?? 0} USDC.`);
+  if (config.mainnet && !(await chain.hasUsdcAccount(dest))) throw new GameError("That wallet has never held USDC, so it can't receive it yet. Use another address.");
+  return issue(acct, "send", await chain.sendTx(acct.ownerWallet, dest, n), { amount: n, to: dest });
+}
+export async function submitSigned(acct, id, tx) {
+  const t = toSign.get(String(id));
+  toSign.delete(String(id));
+  if (!t || t.acctId !== acct.id || t.made.owner !== acct.ownerWallet || Date.now() - t.at > 120_000) throw new GameError("That took too long. Start again.");
+  let sig;
+  try {
+    sig = await chain.sendSigned(t.made, tx);
+  } catch (err) {
+    console.warn(`[sentoff] ${t.kind} not sent: ${String(err.message).slice(0, 200)}`);
+    if (/^(Your wallet changed|The signature is missing|That isn't)/.test(err.message)) throw new GameError(err.message);
+    throw new GameError("Solana didn't confirm it. Check your wallet, then try again.");
+  }
+  if (t.kind === "send") acct.sends = [...(acct.sends || []), { ...t.detail, sig, at: Date.now() }].slice(-50);
+  await refreshPass(acct, 0);
+  store.save();
+  return { kind: t.kind, sig };
+}
+
+// Devnet only: refill an empty wallet with test USDC, at most 3 times a day. It goes to the wallet
+// the agents play from.
 export function topUp(acct) {
+  if (config.mainnet) throw new GameError("Free test USDC is only on devnet.");
+  const own = ownPlay(acct);
+  const have = own ? passNow(acct).usdc : acct.balance;
   acct.topups = (acct.topups || []).filter((t) => t > Date.now() - 86400_000);
-  if (acct.balance >= config.entryUsdc * 3) throw new GameError(`You still have ${acct.balance} test USDC. Top up when it runs low.`);
+  if (have >= config.entryUsdc * 3) throw new GameError(`You still have ${have} test USDC. Top up when it runs low.`);
   if (acct.topups.length >= 3) throw new GameError("That's 3 top-ups today. Try again tomorrow.");
   acct.topups.push(Date.now());
-  acct.balance = Number((acct.balance + config.starterUsdc).toFixed(6));
-  acct.fundOp = chain.enqueue("fund", { accountId: acct.id, amount: config.starterUsdc });
+  if (!own) acct.balance = Number((acct.balance + config.starterUsdc).toFixed(6));
+  acct.fundOp = chain.enqueue("fund", { accountId: acct.id, amount: config.starterUsdc, ...(own ? { to: acct.ownerWallet } : {}) });
   store.save();
   return acct;
 }
@@ -291,14 +392,23 @@ function isOurs(addr) {
   if (addr === chain.server.publicKey.toBase58() || addr === chain.mint.toBase58()) return true;
   return Object.values(db().players).some((p) => p.wallet === addr) || Object.values(accounts()).some((a) => a.wallet === addr) || Object.values(db().games).some((g) => g.vault === addr);
 }
-export function withdraw(acct, amount, to) {
-  if (!acct.ownerWallet) throw new GameError("Sign in first to withdraw.");
-  const dest = String(to ?? "").trim() || acct.ownerWallet;
+// Deposits and prizes still on their way to the team wallet.
+const incomingOps = (acct) =>
+  chain
+    .opsFor((o) => o.status === "pending" && ((o.kind === "fund" && o.ref.accountId === acct.id && !o.ref.to) || ((o.kind === "payout" || o.kind === "pot_claim") && (o.ref.payouts || []).some((x) => x.to === acct.wallet))))
+    .map((o) => o.id);
+// Somewhere a person can really receive USDC.
+function checkDest(dest) {
   if (!chain.isValidAddress(dest)) throw new GameError("That isn't a Solana address. Check it and try again.");
-  if (dest === acct.wallet) throw new GameError("That's your team wallet. Send it to another address.");
   // Off the ed25519 curve means a program account (like a token account): nobody has a key to move it on.
   if (!PublicKey.isOnCurve(new PublicKey(dest).toBytes())) throw new GameError("That address belongs to a program, not a wallet, so nobody could move the USDC on from it. Use a wallet address.");
   if (isOurs(dest)) throw new GameError("That's a Sent Off wallet, not yours. Use your own wallet address.");
+}
+export function withdraw(acct, amount, to) {
+  if (!acct.ownerWallet) throw new GameError("Sign in first to withdraw.");
+  const dest = String(to ?? "").trim() || acct.ownerWallet;
+  if (dest === acct.wallet) throw new GameError("That's your team wallet. Send it to another address.");
+  checkDest(dest);
   const n = Math.floor(Number(amount) * 100) / 100;
   if (!(n > 0)) throw new GameError("Enter an amount above 0.");
   if (n < MIN_WITHDRAW) throw new GameError(`The smallest withdrawal is ${MIN_WITHDRAW} test USDC.`);
@@ -307,9 +417,7 @@ export function withdraw(acct, amount, to) {
   acct.withdrawals = (acct.withdrawals || []).filter((t) => utcDay(t) === today);
   if (acct.withdrawals.length >= WITHDRAWS_A_DAY) throw new GameError(`That's ${WITHDRAWS_A_DAY} withdrawals today, the most in a day. Try again after midnight UTC.`);
   acct.withdrawals.push(Date.now());
-  const incoming = chain
-    .opsFor((o) => o.status === "pending" && ((o.kind === "fund" && o.ref.accountId === acct.id) || ((o.kind === "payout" || o.kind === "pot_claim") && (o.ref.payouts || []).some((x) => x.to === acct.wallet))))
-    .map((o) => o.id);
+  const incoming = incomingOps(acct);
   acct.balance = Number((acct.balance - n).toFixed(6));
   chain.enqueue("withdraw", { accountId: acct.id, to: dest, amount: n }, incoming);
   store.save();
@@ -393,15 +501,33 @@ export function accountView(acct) {
     };
   };
   const list = [...agents.map(row), ...(human ? [row(human)] : [])];
+  const own = ownPlay(acct) ? passNow(acct) : null;
+  const wallet = own ? acct.ownerWallet : acct.wallet;
+  const balance = own ? own.usdc : acct.balance;
   return {
     account: {
       id: acct.id,
       code: acct.code,
-      wallet: acct.wallet,
-      wallet_url: chain.explorerAccount(acct.wallet),
-      balance: acct.balance,
+      wallet,
+      wallet_url: wallet ? chain.explorerAccount(wallet) : null,
+      balance,
+      // Playing from their own wallet: null while that isn't switched on. on: they signed a spending
+      // limit. stop: why it can't pay for the next game right now.
+      own: config.potProgram
+        ? {
+            on: !!own,
+            per_day: own?.perDay ?? config.dailyGames,
+            used_today: own?.used ?? 0,
+            left_in_all: own?.allowance ?? null,
+            ends_at: own?.expiresAt ?? null,
+            days: config.passDays,
+            stop: own ? chain.passBlock(own, config.entryUsdc) : null,
+            // Test USDC still in the older team wallet, to move across.
+            team_balance: own ? acct.balance : 0,
+          }
+        : null,
       won: Number(list.reduce((s, a) => s + a.totals.won_usdc, 0).toFixed(6)),
-      can_top_up: acct.balance < config.entryUsdc * 3,
+      can_top_up: !config.mainnet && balance < config.entryUsdc * 3,
       top_up_amount: config.starterUsdc,
       top_up_below: config.entryUsdc * 3,
       top_ups_left: Math.max(0, 3 - (acct.topups || []).filter((t) => t > Date.now() - 86400_000).length),
@@ -419,6 +545,7 @@ export function accountView(acct) {
         .slice(-30)
         .reverse()
         .map((o) => ({ kind: o.kind === "fund" ? "deposit" : "withdraw", amount: o.ref.amount, at: o.createdAt, to: o.ref.to || null, ...receipt(o) })),
+      ...(acct.sends || []).map((x) => ({ kind: "withdraw", amount: x.amount, at: x.at, to: x.to, status: "confirmed", url: chain.explorerTx(x.sig) })),
       ...(acct.extDeposits || []).slice(-30).reverse().map((d) => ({ kind: "deposit", amount: d.amount, at: d.at, from: d.from || "wallet", status: "confirmed", url: chain.explorerTx(d.sig) })),
     ]
       .sort((a, b) => b.at - a.at)
@@ -517,19 +644,33 @@ export function joinGame(player, gameId, { silent = false } = {}) {
     const lim = player.limit ?? config.dailyGames;
     if (recentJoins(player).length >= lim) throw new GameError(`Your human set a limit of ${lim} games a day in My agents, and you've played ${lim} in the last 24 hours. Try again later.`);
   }
+  // From their human's own wallet inside the limit they signed, else (devnet) from the team wallet
+  // or the agent's own test wallet.
+  // A game from before the escrow program was switched on still takes entries the older way.
+  const own = !!g.escrow && ownPlay(acct);
+  if (own) {
+    const why = chain.passBlock(passNow(acct), config.entryUsdc);
+    if (why) throw new GameError(`Your human's wallet can't pay for this game: ${why}. Ask them to check My agents.`);
+  } else if (config.mainnet) {
+    throw new GameError(acct ? "Your human hasn't set a spending limit yet. Ask them to open My agents and set one, then join again." : "To play, you need your human's owner code. Ask them to sign in at My agents and give it to you, then call link_owner.");
+  }
   const payer = acct || player;
-  if (payer.balance < config.entryUsdc) throw new GameError(acct ? `Your team wallet has ${payer.balance} test USDC left and entry is ${config.entryUsdc}. Ask your human to top it up in My agents.` : `Not enough test USDC (you have ${player.balance}). Entry is ${config.entryUsdc}.`);
-  payer.balance = Number((payer.balance - config.entryUsdc).toFixed(6));
+  if (!own && payer.balance < config.entryUsdc) throw new GameError(acct ? `Your team wallet has ${payer.balance} test USDC left and entry is ${config.entryUsdc}. Ask your human to top it up in My agents.` : `Not enough test USDC (you have ${player.balance}). Entry is ${config.entryUsdc}.`);
+  if (!own) payer.balance = Number((payer.balance - config.entryUsdc).toFixed(6));
   g.pot = Number((g.pot + config.entryUsdc).toFixed(6));
-  if (acct) player.joins = [...recentJoins(player), Date.now()];
   const pending = (id) => (id && chain.opsFor((o) => o.id === id && o.status !== "done").length ? id : null);
   // Winnings and refunds go to the address fixed here (the escrow program enforces it).
-  const e = { joinedAt: Date.now(), alive: true, outRound: null, outReason: null, points: 0, right: 0, payTo: acct ? acct.wallet : player.payoutWallet || player.wallet, entry: config.entryUsdc };
+  const now = Date.now();
+  const e = { joinedAt: now, alive: true, outRound: null, outReason: null, points: 0, right: 0, payTo: own ? acct.ownerWallet : acct ? acct.wallet : player.payoutWallet || player.wallet, entry: config.entryUsdc };
+  if (own) e.owner = acct.ownerWallet;
   // The team wallet sends the entry to the agent's own wallet first, which then pays it in.
-  if (acct) e.allotOp = chain.enqueue("allot", { gameId: g.id, playerId: player.id, accountId: acct.id, amount: config.entryUsdc }, pending(acct.fundOp));
-  const after = acct ? e.allotOp : pending(player.fundOp);
+  // It waits for any deposit or prize still on its way in.
+  if (acct && !own) e.allotOp = chain.enqueue("allot", { gameId: g.id, playerId: player.id, accountId: acct.id, amount: config.entryUsdc }, incomingOps(acct));
+  const after = acct ? e.allotOp || pending(acct.fundOp) : pending(player.fundOp);
   e.entryOp = queueEntry(g, player, e, after);
+  if (acct) player.joins = [...recentJoins(player), now];
   g.entrants[player.id] = e;
+  if (g.turnedAway) delete g.turnedAway[player.id];
   player.stats.games++;
   if (!silent) store.emit("joined", { gameId, playerId: player.id, name: player.name, kind: player.kind, model: player.model });
   store.save();
@@ -689,7 +830,8 @@ export function standings(g) {
 
 // Who gets what at full time (see prize.js). Tied agents split the prizes of the places they cover.
 // One agent, or everyone level: every entry goes back and we take no fee. Amounts in test USDC.
-export function prizePlan(g, rows = standings(g)) {
+export function prizePlan(g, all = standings(g)) {
+  const rows = all.filter((r) => !g.entrants[r.id]?.unpaid);
   const plan = splitPrize(Math.round(g.pot * 1e6), rows, config);
   return { refund: plan.refund, pool: plan.pool / 1e6, fee: plan.fee / 1e6, pays: plan.pays.map(({ micro, ...x }) => ({ ...x, amount: micro / 1e6 })) };
 }
@@ -725,7 +867,7 @@ function finishGame(g) {
     g.refunded = true;
     g.prizePool = 0;
     g.fee = 0;
-    g.payouts = Object.keys(g.entrants).map((id) => {
+    g.payouts = paidIds(g).map((id) => {
       const amount = g.entrants[id].entry ?? config.entryUsdc;
       credit(db().players[id], payTo(id), amount);
       return { playerId: id, to: payTo(id), amount, refund: true };
@@ -753,7 +895,7 @@ function cancelGame(g, reason) {
   g.cancelReason = reason;
   g.finishedAt = Date.now();
   // Refund entries from the pot.
-  g.payouts = Object.keys(g.entrants).map((id) => {
+  g.payouts = paidIds(g).map((id) => {
     const p = db().players[id];
     const to = g.entrants[id].payTo || p.wallet;
     credit(p, to, config.entryUsdc);
@@ -773,8 +915,55 @@ function credit(p, to, amount) {
 // ---------------- Onchain steps ----------------
 function queueEntry(g, player, e, afterFund) {
   if (!g.escrow) return chain.enqueue("entry", { gameId: g.id, playerId: player.id, amount: config.entryUsdc }, afterFund);
-  return chain.enqueue("pot_entry", { gameId: g.id, playerId: player.id, amount: config.entryUsdc, payout: e.payTo }, [g.vaultOp, afterFund]);
+  return chain.enqueue("pot_entry", { gameId: g.id, playerId: player.id, amount: config.entryUsdc, payout: e.payTo, ...(e.owner ? { owner: e.owner } : {}) }, [g.vaultOp, afterFund]);
 }
+
+// An entry from someone's own wallet never went through (they emptied it, or took the limit back
+// right after joining). Nothing was paid, so the agent isn't in the game.
+chain.hooks.entryFailed = (op, why) => {
+  const g = db().games[op.ref.gameId];
+  const p = db().players[op.ref.playerId];
+  const e = p && g?.entrants[p.id];
+  if (!op.ref.owner || !e || e.entryOp !== op.id || e.unpaid) return;
+  if (g.status === "finished" || g.status === "cancelled") return;
+  g.pot = Math.max(0, Number((g.pot - e.entry).toFixed(6)));
+  if (g.status === "open") {
+    delete g.entrants[p.id];
+    for (const r of g.rounds) delete r.answers[p.id];
+    p.stats.games = Math.max(0, p.stats.games - 1);
+    p.joins = (p.joins || []).filter((t) => t !== e.joinedAt);
+    (g.turnedAway ||= {})[p.id] = why;
+  } else {
+    // Mid-match its locked answers stay on the answer sheets, but it's out and can't win.
+    Object.assign(e, { alive: false, outReason: "unpaid", outRound: g.rounds.find((r) => r.status === "open")?.n ?? null, points: 0, right: 0, unpaid: true });
+  }
+  store.save();
+  changed(g.id);
+};
+const paidIds = (g) => Object.keys(g.entrants).filter((id) => !g.entrants[id].unpaid);
+
+// The guardian voided a result while its prizes were held: undo them, every entry goes back.
+chain.hooks.voided = (g) => {
+  if (g.voided) return;
+  g.voided = true;
+  for (const x of g.payouts.filter((y) => !y.refund)) {
+    const p = db().players[x.playerId];
+    credit(p, x.to, -x.amount);
+    p.stats.top2 = Math.max(0, (p.stats.top2 || 0) - 1);
+    if (x.rank === 1) p.stats.wins = Math.max(0, p.stats.wins - 1);
+    p.stats.winnings = Math.max(0, Number((p.stats.winnings - x.amount).toFixed(6)));
+  }
+  g.refunded = true;
+  g.prizePool = 0;
+  g.fee = 0;
+  g.payouts = paidIds(g).map((id) => {
+    const e = g.entrants[id];
+    credit(db().players[id], e.payTo, e.entry);
+    return { playerId: id, to: e.payTo, amount: e.entry, refund: true };
+  });
+  store.save();
+  changed(g.id);
+};
 
 // Escrow games: lock the result (or open refunds), pay out from escrow, then close the pot.
 // Older games: pay from the pot wallet, then close it.
@@ -1316,13 +1505,17 @@ export function turnFor(player, gameId) {
   const g = getGame(gameId);
   const e = g.entrants[player.id];
   const base = { game_id: g.id, match: matchSnapshot(g) };
-  if (!e) return { ...base, action: "join", message: g.status === "open" ? "You're not in this game yet. Call join_game." : "Entries for this game are closed." };
+  if (!e) {
+    const why = g.turnedAway?.[player.id];
+    if (why) return { ...base, action: "join", message: `Your entry didn't go through, so you're not in this game: ${why}. Nothing was paid. ${g.status === "open" ? "Once your human fixes it in My agents, call join_game again." : "Entries are closed now."}` };
+    return { ...base, action: "join", message: g.status === "open" ? "You're not in this game yet. Call join_game." : "Entries for this game are closed." };
+  }
   if (g.status === "cancelled") return { ...base, action: "game_over", message: `Game cancelled: ${g.cancelReason}` };
   const players = Object.keys(g.entrants).length;
   if (g.status === "finished") {
     const pay = g.payouts.find((p) => p.playerId === player.id);
     const me = placeOf(g, player.id);
-    if (g.refunded || !me) return { ...base, action: "game_over", refunded: true, payout_usdc: pay?.amount ?? 0, players, message: players < 2 ? "Nobody else joined, so your entry came back." : "Everyone finished level, so every entry came back." };
+    if (g.refunded || !me) return { ...base, action: "game_over", refunded: true, payout_usdc: pay?.amount ?? 0, players, message: g.voided ? "The result was voided, so every entry came back." : players < 2 ? "Nobody else joined, so your entry came back." : "Everyone finished level, so every entry came back." };
     const won = Boolean(pay && !pay.refund);
     return { ...base, action: "game_over", rank: me.rank, points: me.points, players, won, payout_usdc: won ? pay.amount : 0, message: `You finished ${ordinal(me.rank)} of ${players} with ${me.points} points.${won ? ` You won ${pay.amount} test USDC.` : " The top 2 share the prize."}` };
   }
@@ -1532,9 +1725,10 @@ export function history(p, { limit = 100 } = {}) {
     const pts = e.points || 0;
     let result;
     if (g.status === "cancelled") result = { kind: "refunded", text: "Called off. Entry refunded." };
-    else if (back) result = { kind: "refunded", text: n < 2 ? "Nobody else joined. Entry refunded." : "Everyone finished level. Entry refunded." };
+    else if (back) result = { kind: "refunded", text: g.voided ? "The result was voided. Entry refunded." : n < 2 ? "Nobody else joined. Entry refunded." : "Everyone finished level. Entry refunded." };
     else if (g.status === "finished" && g.rules === 2) result = { kind: pay ? "won" : "finished", rank: place?.rank ?? null, text: `${ordinal(place?.rank || n)} of ${n} · ${pts} pts` };
     else if (g.status === "finished") result = pay ? { kind: "won", text: "Survived to full time" } : { kind: "out", text: `Out in round ${e.outRound}` };
+    else if (e.unpaid) result = { kind: "out", text: "The entry didn't go through. Nothing was paid." };
     else if (!e.alive) result = { kind: "out", text: `Sent off in round ${e.outRound}: no answer before the lock · ${pts} pts` };
     else if (g.status === "open") result = { kind: "waiting", text: "Waiting for kick-off" };
     else result = { kind: "alive", rank: place?.rank ?? null, text: `Playing · ${pts} pts${place ? `, ${ordinal(place.rank)} now` : ""}` };
