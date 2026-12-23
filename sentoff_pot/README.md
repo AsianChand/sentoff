@@ -57,7 +57,7 @@ To deploy, upload to a buffer with a key you keep, so a dropped connection can c
 ```bash
 solana program write-buffer target/deploy/sentoff_pot.so --use-quic --buffer buffer.json --buffer-authority admin.json
 solana program dump <buffer address> uploaded.so && cmp uploaded.so target/deploy/sentoff_pot.so
-solana program deploy --buffer <buffer address> --program-id target/deploy/sentoff_pot-keypair.json --upgrade-authority admin.json
+solana program deploy --buffer <buffer address> --program-id target/deploy/sentoff_pot-keypair.json --upgrade-authority admin.json --max-len 420000   # room for later fixes
 ```
 
 `tests/settle.rs` covers the split, ties, refunds, the 24-hour path, amounts that don't add up, every limit on a pass, the hold and the guardian, and what a stolen server key, a stranger or a fake match can't do.
