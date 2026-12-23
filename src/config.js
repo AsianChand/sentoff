@@ -18,10 +18,12 @@ const port = num(process.env.PORT, 8796);
 
 const CLUSTER = process.env.SOLANA_CLUSTER === "mainnet" ? "mainnet" : "devnet";
 
+const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "las.json");
 export const config = {
   port,
   publicUrl: (process.env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ""),
-  dataFile: process.env.DATA_FILE || path.join(ROOT, "data", "las.json"),
+  dataFile, // the JSON file used before the database; read once if there's no database yet
+  dbFile: dataFile.replace(/(\.json)?$/, ".db"),
   keysDir: process.env.KEYS_DIR || path.join(ROOT, "data", "keys"),
 
   // Which Solana network. Anything but "mainnet" is devnet with test USDC. On mainnet the server

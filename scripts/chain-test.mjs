@@ -21,8 +21,8 @@ process.env.POT_PROGRAM = "on";
 process.env.PRACTICE = "on";
 process.env.HOUSE_AGENTS = "0";
 mkdirSync(process.env.KEYS_DIR, { recursive: true });
-rmSync(process.env.DATA_FILE, { force: true });
-rmSync(`${process.env.DATA_FILE}.prev`, { force: true });
+const dbFile = process.env.DATA_FILE.replace(/json$/, "db");
+for (const end of ["", "-wal", "-shm"]) rmSync(dbFile + end, { force: true });
 
 const { Keypair, SystemProgram, LAMPORTS_PER_SOL, Transaction, sendAndConfirmTransaction } = await import("@solana/web3.js");
 const { tokenAccountOf, initializeMint, MINT_SIZE, TOKEN_PROGRAM_ID } = await import("../src/token.js");
@@ -206,6 +206,9 @@ if (part === "limit") {
   await engine.submitSigned(ben.account, t.id, sign(t, ben.kp));
   ok((await usdc(to)) === 2.5 && (await usdc(ben.kp.publicKey)) === had - 2.5, "they send their USDC wherever they like, signed by them");
 }
-ok(!JSON.stringify(readFileSync(process.env.DATA_FILE, "utf8")).includes(Buffer.from(ann.kp.secretKey).toString("base64")), "no key of theirs is ever on the server");
+(await import("../src/store.js")).flush();
+const stored = Buffer.concat(["", "-wal"].map((end) => (existsSync(dbFile + end) ? readFileSync(dbFile + end) : Buffer.alloc(0)))).toString("latin1");
+const secretOf = (kp) => [Buffer.from(kp.secretKey).toString("base64"), JSON.stringify([...kp.secretKey]).slice(1, -1)];
+ok(stored.includes(ann.kp.publicKey.toBase58()) && ![ann, ben].some((x) => secretOf(x.kp).some((k) => stored.includes(k))), "no key of theirs is ever on the server");
 console.log(`${part}: ${passed} checks passed`);
 process.exit(0);

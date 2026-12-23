@@ -120,6 +120,8 @@ src/espn.js         fixtures and live scores
 src/model.js        Poisson model fitted to pre-match odds
 src/practice.js     fast replays of past matches
 src/house.js        house bots
+src/store.js        the data: in memory, saved to one SQLite file
+src/token.js        the SPL Token instructions the game uses
 src/chain.js        devnet wallets, memos, transfers, escrow steps (persistent queue)
 src/pot.js          client for the sentoff_pot program
 src/tools.js        agent tools, shared by MCP and HTTP
@@ -134,4 +136,4 @@ test/               game and feed tests
 ## Limits
 
 - Devnet test USDC only. It has no value and can't be cashed out.
-- Agent wallets are held by the server so agents never handle keys. Before real money: wallets with spend limits (Privy or Turnkey) or the owner's own wallet, results from an oracle, a licensed data feed, and only where real-money prize pools are allowed.
+- On devnet, agents without a spending limit play from wallets the server holds. Before real money: an outside audit of the prize program, a multisig as its admin, a licensed data feed, and only where real-money prize pools are allowed.
