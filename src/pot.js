@@ -2,7 +2,7 @@
 // Hand-encoded from the program's IDL so the server needs no Anchor runtime.
 import { createHash } from "node:crypto";
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID } from "./token.js";
 
 export const POT_PROGRAM_ID = new PublicKey(process.env.POT_PROGRAM_ID || "CsVqP65mrM6vJ2v6ccawezvtrMFgz7N3aP85MxYWzYn2");
 

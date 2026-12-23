@@ -7,18 +7,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, sendAndConfirmTransaction, sendAndConfirmRawTransaction } from "@solana/web3.js";
-import {
-  getAssociatedTokenAddressSync,
-  createAssociatedTokenAccountIdempotentInstruction,
-  createMintToCheckedInstruction,
-  createTransferCheckedInstruction,
-  createCloseAccountInstruction,
-  createInitializeMint2Instruction,
-  getMinimumBalanceForRentExemptMint,
-  MINT_SIZE,
-  AccountLayout,
-  TOKEN_PROGRAM_ID,
-} from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, MINT_SIZE, tokenAccountOf, openTokenAccount, transferChecked, mintToChecked, closeAccount, initializeMint, decodeTokenAccount } from "./token.js";
 import { config } from "./config.js";
 import * as store from "./store.js";
 import * as pot from "./pot.js";
@@ -60,7 +49,7 @@ export const newWallet = () => {
   return { wallet: k.publicKey.toBase58(), secret: Buffer.from(k.secretKey).toString("base64") };
 };
 const fromSecret = (b64) => Keypair.fromSecretKey(Buffer.from(b64, "base64"));
-const ata = (owner) => getAssociatedTokenAddressSync(mint, new PublicKey(owner), true);
+const ata = (owner) => tokenAccountOf(mint, new PublicKey(owner));
 const memoIx = (text) => new TransactionInstruction({ keys: [{ pubkey: server.publicKey, isSigner: true, isWritable: false }], programId: MEMO, data: Buffer.from(text, "utf8") });
 
 // ---- Status shown on the pages ----
@@ -97,10 +86,10 @@ async function ensureMint() {
   const info = await conn.getAccountInfo(mint);
   if (!info) {
     if (config.mainnet) throw new Error("the RPC doesn't have the USDC mint: check SOLANA_RPC_URL");
-    const lamports = await getMinimumBalanceForRentExemptMint(conn);
+    const lamports = await conn.getMinimumBalanceForRentExemption(MINT_SIZE);
     const tx = new Transaction().add(
       SystemProgram.createAccount({ fromPubkey: server.publicKey, newAccountPubkey: mint, space: MINT_SIZE, lamports, programId: TOKEN_PROGRAM_ID }),
-      createInitializeMint2Instruction(mint, DECIMALS, server.publicKey, null),
+      initializeMint(mint, DECIMALS, server.publicKey),
       memoIx("Sent Off test USDC (devnet only, no value)"),
     );
     const sig = await sendAndConfirmTransaction(conn, tx, [server, mintKey]);
@@ -159,11 +148,11 @@ export async function potConfig() {
 // and their USDC. `allowance` is what's left of the total they approved, `used` today's games.
 export async function readPass(owner) {
   const [passInfo, tokenInfo] = await conn.getMultipleAccountsInfo([pot.passAddress(owner), ata(owner)]);
-  const t = tokenInfo?.owner.equals(TOKEN_PROGRAM_ID) ? AccountLayout.decode(tokenInfo.data) : null;
+  const t = tokenInfo?.owner.equals(TOKEN_PROGRAM_ID) ? decodeTokenAccount(tokenInfo.data) : null;
   const usdc = t ? Number(t.amount) / 10 ** DECIMALS : 0;
   if (!passInfo) return { owner, usdc, hasToken: !!t, on: false, at: Date.now() };
   const p = pot.decodePass(passInfo.data);
-  const approved = t && t.delegateOption === 1 && t.delegate.equals(pot.passAddress(owner)) ? Number(t.delegatedAmount) / 10 ** DECIMALS : 0;
+  const approved = t?.delegate?.equals(pot.passAddress(owner)) ? Number(t.delegatedAmount) / 10 ** DECIMALS : 0;
   const today = Math.floor(Date.now() / 86400_000);
   return { owner, usdc, hasToken: !!t, on: true, payer: p.payer, perDay: p.perDay, maxEntry: Number(p.maxEntry) / 10 ** DECIMALS, allowance: approved, expiresAt: p.expiresAt * 1000, used: p.day === today ? p.used : 0, at: Date.now() };
 }
@@ -176,7 +165,7 @@ async function forOwner(owner, ixs) {
   tx.partialSign(server);
   return { owner, message: tx.serializeMessage(), blockhash, lastValidBlockHeight, tx: tx.serialize({ requireAllSignatures: false }).toString("base64") };
 }
-const ataIx = (owner) => createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(owner), new PublicKey(owner), mint);
+const ataIx = (owner) => openTokenAccount(server.publicKey, ata(owner), new PublicKey(owner), mint);
 // On mainnet we don't pay to open people's token accounts: the wallet needs USDC first.
 export const passTx = (owner, { perDay, maxEntry, allowance, expiresAt }) =>
   forOwner(owner, [
@@ -185,7 +174,7 @@ export const passTx = (owner, { perDay, maxEntry, allowance, expiresAt }) =>
   ]);
 export const closePassTx = (owner, payer) => forOwner(owner, [pot.closePass({ owner, ownerToken: ata(owner), payer })]);
 export const sendTx = (owner, to, amount) =>
-  forOwner(owner, [...(config.mainnet ? [] : [ataIx(to)]), createTransferCheckedInstruction(ata(owner), mint, ata(to), new PublicKey(owner), units(amount), DECIMALS)]);
+  forOwner(owner, [...(config.mainnet ? [] : [ataIx(to)]), transferChecked(ata(owner), mint, ata(to), new PublicKey(owner), units(amount), DECIMALS)]);
 export const hasUsdcAccount = async (owner) => !!(await conn.getAccountInfo(ata(owner)));
 
 export async function sendSigned(issued, signedB64) {
@@ -254,8 +243,8 @@ function escrowPlan(ref, game, tickets, state, vault) {
 }
 export const _internal = { escrowPlan };
 const claimIxs = (gameId, t) => [
-  createAssociatedTokenAccountIdempotentInstruction(REF(), getAssociatedTokenAddressSync(mint, t.payout, true), t.payout, mint),
-  pot.claim({ referee: REF(), mint, gameId, player: t.player, payoutToken: getAssociatedTokenAddressSync(mint, t.payout, true) }),
+  openTokenAccount(REF(), tokenAccountOf(mint, t.payout), t.payout, mint),
+  pot.claim({ referee: REF(), mint, gameId, player: t.player, payoutToken: tokenAccountOf(mint, t.payout) }),
 ];
 const sendAll = async (txs) => {
   let sig = null;
@@ -403,8 +392,8 @@ async function execute(op) {
       const holder = op.ref.to ? { wallet: op.ref.to } : account || player;
       const who = account ? `account=${account.id}` : `player=${player.id}`;
       const tx = new Transaction().add(
-        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(holder.wallet), new PublicKey(holder.wallet), mint),
-        createMintToCheckedInstruction(mint, ata(holder.wallet), server.publicKey, units(op.ref.amount), DECIMALS),
+        openTokenAccount(server.publicKey, ata(holder.wallet), new PublicKey(holder.wallet), mint),
+        mintToChecked(mint, ata(holder.wallet), server.publicKey, units(op.ref.amount), DECIMALS),
         memoIx(`SENTOFF fund ${who} ${op.ref.amount} test USDC`),
       );
       return sendOnce(op, tx, [server]);
@@ -413,8 +402,8 @@ async function execute(op) {
       // Team wallet -> the agent's own wallet, just enough for this entry.
       const from = fromSecret(account.secret);
       const tx = new Transaction().add(
-        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(player.wallet), new PublicKey(player.wallet), mint),
-        createTransferCheckedInstruction(ata(account.wallet), mint, ata(player.wallet), from.publicKey, units(op.ref.amount), DECIMALS),
+        openTokenAccount(server.publicKey, ata(player.wallet), new PublicKey(player.wallet), mint),
+        transferChecked(ata(account.wallet), mint, ata(player.wallet), from.publicKey, units(op.ref.amount), DECIMALS),
         memoIx(`SENTOFF allot ${tag} account=${account.id} player=${player.id}`),
       );
       tx.feePayer = server.publicKey;
@@ -424,21 +413,21 @@ async function execute(op) {
       // Team wallet -> the address its owner gave.
       const from = fromSecret(account.secret);
       const tx = new Transaction().add(
-        createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(op.ref.to), new PublicKey(op.ref.to), mint),
-        createTransferCheckedInstruction(ata(account.wallet), mint, ata(op.ref.to), from.publicKey, units(op.ref.amount), DECIMALS),
+        openTokenAccount(server.publicKey, ata(op.ref.to), new PublicKey(op.ref.to), mint),
+        transferChecked(ata(account.wallet), mint, ata(op.ref.to), from.publicKey, units(op.ref.amount), DECIMALS),
         memoIx(`SENTOFF withdraw account=${account.id} ${op.ref.amount} test USDC`),
       );
       tx.feePayer = server.publicKey;
       return sendOnce(op, tx, [server, from]);
     }
     case "vault": {
-      const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
+      const tx = new Transaction().add(openTokenAccount(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
       return sendAndConfirmTransaction(conn, tx, [server]);
     }
     case "entry": {
       const owner = fromSecret(player.secret);
       const tx = new Transaction().add(
-        createTransferCheckedInstruction(ata(player.wallet), mint, ata(game.vault), owner.publicKey, units(op.ref.amount), DECIMALS),
+        transferChecked(ata(player.wallet), mint, ata(game.vault), owner.publicKey, units(op.ref.amount), DECIMALS),
         memoIx(`SENTOFF join ${tag} player=${player.id}`),
       );
       tx.feePayer = server.publicKey;
@@ -451,8 +440,8 @@ async function execute(op) {
       const vault = fromSecret(game.vaultSecret);
       const tx = new Transaction();
       for (const p of op.ref.payouts) {
-        tx.add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(p.to), new PublicKey(p.to), mint));
-        tx.add(createTransferCheckedInstruction(ata(game.vault), mint, ata(p.to), vault.publicKey, units(p.amount), DECIMALS));
+        tx.add(openTokenAccount(server.publicKey, ata(p.to), new PublicKey(p.to), mint));
+        tx.add(transferChecked(ata(game.vault), mint, ata(p.to), vault.publicKey, units(p.amount), DECIMALS));
       }
       tx.add(memoIx(`SENTOFF payout ${tag} winners=${op.ref.payouts.length}`));
       tx.feePayer = server.publicKey;
@@ -465,10 +454,10 @@ async function execute(op) {
       const tx = new Transaction();
       const left = BigInt(bal?.value?.amount || 0);
       if (left > 0n) {
-        tx.add(createAssociatedTokenAccountIdempotentInstruction(server.publicKey, ata(server.publicKey.toBase58()), server.publicKey, mint));
-        tx.add(createTransferCheckedInstruction(ata(game.vault), mint, ata(server.publicKey.toBase58()), vault.publicKey, left, DECIMALS));
+        tx.add(openTokenAccount(server.publicKey, ata(server.publicKey.toBase58()), server.publicKey, mint));
+        tx.add(transferChecked(ata(game.vault), mint, ata(server.publicKey.toBase58()), vault.publicKey, left, DECIMALS));
       }
-      tx.add(createCloseAccountInstruction(ata(game.vault), server.publicKey, vault.publicKey));
+      tx.add(closeAccount(ata(game.vault), server.publicKey, vault.publicKey));
       tx.feePayer = server.publicKey;
       return sendAndConfirmTransaction(conn, tx, [server, vault]);
     }

@@ -24,8 +24,8 @@ mkdirSync(process.env.KEYS_DIR, { recursive: true });
 rmSync(process.env.DATA_FILE, { force: true });
 rmSync(`${process.env.DATA_FILE}.prev`, { force: true });
 
-const { Keypair, LAMPORTS_PER_SOL, Transaction, sendAndConfirmTransaction } = await import("@solana/web3.js");
-const { createMint, getAssociatedTokenAddressSync } = await import("@solana/spl-token");
+const { Keypair, SystemProgram, LAMPORTS_PER_SOL, Transaction, sendAndConfirmTransaction } = await import("@solana/web3.js");
+const { tokenAccountOf, initializeMint, MINT_SIZE, TOKEN_PROGRAM_ID } = await import("../src/token.js");
 const chain = await import("../src/chain.js");
 const engine = await import("../src/engine.js");
 const pot = await import("../src/pot.js");
@@ -46,7 +46,11 @@ const HOLD = 6;
 if (part === "setup") {
   const drop = async (k) => conn.confirmTransaction(await conn.requestAirdrop(k.publicKey, 20 * LAMPORTS_PER_SOL), "confirmed");
   await Promise.all([server, admin, guardian].map(drop));
-  if (!(await conn.getAccountInfo(mint))) await createMint(conn, server, server.publicKey, null, 6, Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(dir, "keys", "mint.json"), "utf8")))));
+  if (!(await conn.getAccountInfo(mint))) {
+    const mintKey = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path.join(dir, "keys", "mint.json"), "utf8"))));
+    const lamports = await conn.getMinimumBalanceForRentExemption(MINT_SIZE);
+    await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.createAccount({ fromPubkey: server.publicKey, newAccountPubkey: mint, space: MINT_SIZE, lamports, programId: TOKEN_PROGRAM_ID }), initializeMint(mint, 6, server.publicKey)), [server, mintKey]);
+  }
   const args = ["--mint", mint, "--referee", server.publicKey, "--guardian", guardian.publicKey, "--treasury", treasury, "--hold", HOLD, "--max-entry", 5].map(String);
   execFileSync("node", ["scripts/pot-setup.mjs", "--admin", path.join(dir, "admin.json"), ...args], { env: process.env });
   console.log("set up");
@@ -76,7 +80,7 @@ const until = async (fn, what, secs = 45) => {
   throw new Error(`FAIL: timed out waiting: ${what}\n${bad.join("\n")}`);
 };
 const usdc = async (owner) => {
-  const r = await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(mint, owner, true), "confirmed").catch(() => null);
+  const r = await conn.getTokenAccountBalance(tokenAccountOf(mint, owner), "confirmed").catch(() => null);
   return Number(r?.value.uiAmount || 0);
 };
 const op = (id) => chain.opsFor((o) => o.id === id)[0];
