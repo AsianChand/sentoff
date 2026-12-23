@@ -1,6 +1,6 @@
 //! Tests for the pot program on LiteSVM: fixed prizes, the fee cap, refunds, player passes, the
 //! hold, and what a stolen server key can't do.
-//! `anchor build` writes target/deploy/sentoff_pot.so first; then `anchor test` (or `cargo test`).
+//! `cargo build-sbf --arch v3 --tools-version v1.56` writes target/deploy/sentoff_pot.so first; then `cargo +stable test`.
 use anchor_lang::{
     prelude::Pubkey,
     solana_program::{bpf_loader_upgradeable, clock::Clock, instruction::{AccountMeta, Instruction}, program_option::COption, program_pack::Pack, system_instruction, system_program},

@@ -14,7 +14,10 @@ const dir = process.argv[2];
 const part = process.argv[3];
 if (!dir || !["setup", "signing", "match", "void", "limit"].includes(part)) throw new Error("usage: chain-test.mjs <folder> setup|signing|match|void|limit");
 process.env.SOLANA_RPC_URL ||= "http://127.0.0.1:8899";
-if (!/127\.0\.0\.1|localhost/.test(process.env.SOLANA_RPC_URL)) throw new Error("local validator only");
+// On devnet (CHAIN_TEST=devnet) it plays with a program that's already set up, one part at a time.
+const onDevnet = process.env.CHAIN_TEST === "devnet";
+if (!onDevnet && !/127\.0\.0\.1|localhost/.test(process.env.SOLANA_RPC_URL)) throw new Error("local validator only");
+if (process.env.SOLANA_CLUSTER === "mainnet" || /mainnet/.test(process.env.SOLANA_RPC_URL)) throw new Error("never on mainnet");
 process.env.KEYS_DIR = path.join(dir, "keys");
 process.env.DATA_FILE = path.join(dir, `chain-test-${part}.json`);
 process.env.POT_PROGRAM = "on";
@@ -43,7 +46,7 @@ const guardian = key("guardian");
 const treasury = key("treasury").publicKey;
 const HOLD = 6;
 
-if (part === "setup") {
+if (part === "setup" && !onDevnet) {
   const drop = async (k) => conn.confirmTransaction(await conn.requestAirdrop(k.publicKey, 20 * LAMPORTS_PER_SOL), "confirmed");
   await Promise.all([server, admin, guardian].map(drop));
   if (!(await conn.getAccountInfo(mint))) {
@@ -71,10 +74,10 @@ const refused = async (fn, re, what) => {
   }
   throw new Error(`FAIL: ${what} should have been refused`);
 };
-const until = async (fn, what, secs = 45) => {
+const until = async (fn, what, secs = onDevnet ? 150 : 45) => {
   for (const end = Date.now() + secs * 1000; Date.now() < end; ) {
     if (await fn()) return;
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, onDevnet ? 2500 : 300));
   }
   const bad = chain.opsFor((o) => o.status !== "done").map((o) => `${o.kind} ${o.status} ${o.error || ""}`);
   throw new Error(`FAIL: timed out waiting: ${what}\n${bad.join("\n")}`);
