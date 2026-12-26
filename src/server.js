@@ -134,10 +134,12 @@ const viewerOf = (req) => engine.playerByKey(cookieKey(req));
 const meOf = (p) => (p ? { id: p.id, name: p.name, balance: p.balance, payoutWallet: p.payoutWallet || null } : null);
 
 // A wallet proves it's yours by signing a Sign In With Solana message we issue (Solflare, Phantom or
-// any Solana wallet). The format names our site, so the wallet can warn when another site asks.
+// any Solana wallet). The format names our site, so the wallet can warn when another site asks. No
+// Chain ID line: it's optional, and Phantom refuses the message when it names another network than
+// the one the person has Phantom set to.
 const siwsMessage = (req, address, statement, nonce) => {
   const origin = originOf(req);
-  return `${new URL(origin).host} wants you to sign in with your Solana account:\n${address}\n\n${statement}\n\nURI: ${origin}\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+  return `${new URL(origin).host} wants you to sign in with your Solana account:\n${address}\n\n${statement}\n\nURI: ${origin}\nVersion: 1\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
 };
 // One message at a time per account (or browser player), good for 5 minutes and used once.
 // The signature is checked against exactly the text we issued.
