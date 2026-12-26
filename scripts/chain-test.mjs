@@ -5,6 +5,9 @@
 //   node scripts/chain-test.mjs $K setup      (the mint and the program's settings, once)
 //   for t in signing match void limit; do node scripts/chain-test.mjs $K $t & done; wait
 // The four parts don't share people or games, so they run side by side.
+// CHAIN_TEST=mainnet-rules (on every step) runs the server the way mainnet does, still on the local
+// validator: real USDC's address, no free USDC, no player keys, a priority fee on each transaction.
+// Make the mint first with the "mint" step and give the validator --account <USDC address> $K/usdc.json.
 // People here are throwaway keys. The server never sees them: it only gets signed transactions back.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -12,23 +15,25 @@ import path from "node:path";
 
 const dir = process.argv[2];
 const part = process.argv[3];
-if (!dir || !["setup", "signing", "match", "void", "limit"].includes(part)) throw new Error("usage: chain-test.mjs <folder> setup|signing|match|void|limit");
+if (!dir || !["mint", "setup", "signing", "match", "void", "limit"].includes(part)) throw new Error("usage: chain-test.mjs <folder> mint|setup|signing|match|void|limit");
 process.env.SOLANA_RPC_URL ||= "http://127.0.0.1:8899";
 // On devnet (CHAIN_TEST=devnet) it plays with a program that's already set up, one part at a time.
 const onDevnet = process.env.CHAIN_TEST === "devnet";
 if (!onDevnet && !/127\.0\.0\.1|localhost/.test(process.env.SOLANA_RPC_URL)) throw new Error("local validator only");
 if (process.env.SOLANA_CLUSTER === "mainnet" || /mainnet/.test(process.env.SOLANA_RPC_URL)) throw new Error("never on mainnet");
+const asMainnet = process.env.CHAIN_TEST === "mainnet-rules";
+if (asMainnet) Object.assign(process.env, { SOLANA_CLUSTER: "mainnet", INVITED_WALLETS: "everyone" });
 process.env.KEYS_DIR = path.join(dir, "keys");
 process.env.DATA_FILE = path.join(dir, `chain-test-${part}.json`);
 process.env.POT_PROGRAM = "on";
 process.env.PRACTICE = "on";
 process.env.HOUSE_AGENTS = "0";
 mkdirSync(process.env.KEYS_DIR, { recursive: true });
-const dbFile = process.env.DATA_FILE.replace(/json$/, "db");
+const dbFile = process.env.DATA_FILE.replace(/json$/, asMainnet ? "mainnet.db" : "db");
 for (const end of ["", "-wal", "-shm"]) rmSync(dbFile + end, { force: true });
 
 const { Keypair, SystemProgram, LAMPORTS_PER_SOL, Transaction, sendAndConfirmTransaction } = await import("@solana/web3.js");
-const { tokenAccountOf, initializeMint, MINT_SIZE, TOKEN_PROGRAM_ID } = await import("../src/token.js");
+const { tokenAccountOf, openTokenAccount, mintToChecked, initializeMint, MINT_SIZE, TOKEN_PROGRAM_ID } = await import("../src/token.js");
 const chain = await import("../src/chain.js");
 const engine = await import("../src/engine.js");
 const pot = await import("../src/pot.js");
@@ -46,6 +51,17 @@ const guardian = key("guardian");
 const treasury = key("treasury").publicKey;
 const HOLD = 6;
 
+if (part === "mint") {
+  // A stand-in for USDC at its real address, which this test's admin can mint.
+  const data = Buffer.alloc(MINT_SIZE);
+  data.writeUInt32LE(1, 0);
+  admin.publicKey.toBuffer().copy(data, 4);
+  data[44] = 6;
+  data[45] = 1;
+  writeFileSync(path.join(dir, "usdc.json"), JSON.stringify({ pubkey: mint.toBase58(), account: { lamports: 1e9, data: [data.toString("base64"), "base64"], owner: TOKEN_PROGRAM_ID.toBase58(), executable: false, rentEpoch: 0 } }));
+  console.log(mint.toBase58());
+  process.exit(0);
+}
 if (part === "setup" && !onDevnet) {
   const drop = async (k) => conn.confirmTransaction(await conn.requestAirdrop(k.publicKey, 20 * LAMPORTS_PER_SOL), "confirmed");
   await Promise.all([server, admin, guardian].map(drop));
@@ -97,14 +113,19 @@ const sign = (t, kp, change) => {
   tx.partialSign(kp);
   return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64");
 };
+const give = (to, units) => sendAndConfirmTransaction(conn, new Transaction().add(openTokenAccount(admin.publicKey, tokenAccountOf(mint, to), to, mint), mintToChecked(mint, tokenAccountOf(mint, to), admin.publicKey, units, 6)), [admin], { commitment: "confirmed" });
 async function person(perDay) {
   const kp = Keypair.generate();
-  const { account } = engine.createAccount();
-  engine.connectOwnerWallet(account, kp.publicKey.toBase58());
+  const { account } = engine.connectOwnerWallet(engine.createAccount().account, kp.publicKey.toBase58());
+  if (asMainnet) {
+    await refused(() => engine.limitTx(account, perDay), /USDC/, "no limit before there's USDC in the wallet");
+    await give(kp.publicKey, 10_000_000n);
+  }
   const t = await engine.limitTx(account, perDay);
   await engine.submitSigned(account, t.id, sign(t, kp));
-  engine.topUp(account);
-  await until(async () => (await usdc(kp.publicKey)) === 10, "free test USDC in their own wallet");
+  if (asMainnet) await refused(async () => engine.topUp(account), /only on devnet/, "nobody gets free USDC");
+  else engine.topUp(account);
+  await until(async () => (await usdc(kp.publicKey)) === 10, "10 USDC in their own wallet");
   await engine.refreshPass(account, 0);
   return { kp, account, agent: (name) => engine.register({ name, ownerCode: account.code }).player };
 }
@@ -138,14 +159,14 @@ ok(engine.ownPlay(ann.account) && ann.account.pass.perDay === 3 && ann.account.p
 ok(engine.accountView(ann.account).account.balance === 10, "My agents shows their own wallet's balance");
 await refused(async () => {
   const t = await engine.limitTx(ann.account, 1);
-  await engine.submitSigned(ann.account, t.id, sign(t, ann.kp, (tx) => tx.instructions.pop()));
+  await engine.submitSigned(ann.account, t.id, sign(t, ann.kp, (tx) => tx.instructions.at(-1).data.writeUInt16LE(50, 8)));
 }, /changed the transaction/, "a changed transaction isn't sent");
 await refused(async () => {
   const t = await engine.limitTx(ann.account, 1);
   await engine.submitSigned(ben.account, t.id, sign(t, ann.kp));
 }, /took too long/, "one account can't send another's approval");
 await refused(async () => {
-  const t = await engine.sendTx(ann.account, 2, Keypair.generate().publicKey.toBase58());
+  const t = await engine.sendTx(ann.account, 2, ben.kp.publicKey.toBase58());
   await engine.submitSigned(ann.account, t.id, Buffer.from(t.tx, "base64").toString("base64"));
 }, /signature is missing/, "nothing leaves their wallet without their signature");
 
@@ -171,6 +192,7 @@ if (part === "match") {
   const close = await conn.getParsedTransaction(op(g.closeOp).sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
   const at = (list) => Number(list.find((x) => x.owner === treasury.toBase58())?.uiTokenAmount.uiAmount || 0);
   ok(near(at(close.meta.postTokenBalances) - at(close.meta.preTokenBalances), 0.3), "and the 10% fee in the treasury");
+  if (asMainnet) ok(close.transaction.message.instructions.some((i) => i.programId.toBase58() === "ComputeBudget111111111111111111111111111111"), "with a priority fee, so it isn't left waiting");
 }
 
 if (part === "void") {
@@ -205,6 +227,10 @@ if (part === "limit") {
   ok(op(entry).status === "failed" && !g.entrants[fresh.id] && g.pot === 0, "an entry that can't be paid takes the agent out of the game");
   ok(/no spending limit/.test(engine.turnFor(fresh, g.id).message), "and the agent is told why");
   const [to, had] = [Keypair.generate().publicKey, await usdc(ben.kp.publicKey)];
+  if (asMainnet) {
+    await refused(() => engine.sendTx(ben.account, 2.5, to.toBase58()), /never held USDC/, "a wallet that can't receive USDC yet is caught before sending");
+    await give(to, 0n);
+  }
   const t = await engine.sendTx(ben.account, 2.5, to.toBase58());
   await engine.submitSigned(ben.account, t.id, sign(t, ben.kp));
   ok((await usdc(to)) === 2.5 && (await usdc(ben.kp.publicKey)) === had - 2.5, "they send their USDC wherever they like, signed by them");

@@ -46,13 +46,19 @@ The game server works out the prizes with [`src/prize.js`](../src/prize.js): the
 ## Build and test
 
 ```bash
-cargo build-sbf --arch v3 --tools-version v1.56     # add --features mainnet for the mainnet program
+cargo build-sbf --arch v3 --tools-version v1.56
 cargo +stable test                                  # tests/settle.rs on LiteSVM with that build (Rust 1.93 or newer)
+
+# The mainnet program, and the same tests on it
+cargo build-sbf --arch v3 --tools-version v1.56 --features mainnet --sbf-out-dir target/mainnet
+cargo +stable test --features mainnet
 ```
 
 Solana only takes new programs and upgrades built for SBPFv3 ([SIMD-0500](https://github.com/solana-foundation/solana-improvement-documents), active on devnet and mainnet), which is what `--arch v3` is for. The Solana CLI has to be 4.2 or newer to upload it or to run it on a local validator: 3.x can't read the v3 file format.
 
-To deploy, upload to a buffer with a key you keep, so a dropped connection can carry on where it stopped, check it, then launch it:
+For mainnet, [`scripts/launch.mjs`](../scripts/launch.mjs) does the upload, the launch and the settings, and only takes the tested build.
+
+To deploy by hand, upload to a buffer with a key you keep, so a dropped connection can carry on where it stopped, check it, then launch it:
 
 ```bash
 solana program write-buffer target/deploy/sentoff_pot.so --use-quic --buffer buffer.json --buffer-authority admin.json

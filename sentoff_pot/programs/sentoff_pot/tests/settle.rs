@@ -1,6 +1,9 @@
 //! Tests for the pot program on LiteSVM: fixed prizes, the fee cap, refunds, player passes, the
 //! hold, and what a stolen server key can't do.
 //! `cargo build-sbf --arch v3 --tools-version v1.56` writes target/deploy/sentoff_pot.so first; then `cargo +stable test`.
+//! The same tests run on the mainnet build: add `--features mainnet --sbf-out-dir target/mainnet` to
+//! the build and `--features mainnet` to the test. There the money is the real USDC mint, prizes are
+//! held for 30 minutes and an entry only pays back to whoever paid it.
 use anchor_lang::{
     prelude::Pubkey,
     solana_program::{bpf_loader_upgradeable, clock::Clock, instruction::{AccountMeta, Instruction}, program_option::COption, program_pack::Pack, system_instruction, system_program},
@@ -16,7 +19,11 @@ use solana_transaction::Transaction;
 
 const ENTRY: u64 = 1_000_000; // 1 test USDC
 const START: u64 = 5 * ENTRY; // each player's balance before entering
+#[cfg(not(feature = "mainnet"))]
 const SO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/sentoff_pot.so");
+#[cfg(feature = "mainnet")]
+const SO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/mainnet/sentoff_pot.so");
+const HOLD: i64 = if cfg!(feature = "mainnet") { 30 * 60 } else { 0 };
 
 struct Player {
     kp: Keypair,
@@ -67,6 +74,16 @@ impl Env {
             &[&mint],
         )
         .unwrap();
+        // The mainnet build only takes the real USDC mint: put this one at its address.
+        #[cfg(feature = "mainnet")]
+        {
+            let ix = env.init_config(&env.admin.pubkey(), env.settings());
+            let admin = env.admin.insecure_clone();
+            fails(env.send(&[ix], &[&admin]), "WrongMint");
+            let made = env.svm.get_account(&env.mint).unwrap();
+            env.svm.set_account(sentoff_pot::USDC_MINT, made).unwrap();
+            env.mint = sentoff_pot::USDC_MINT;
+        }
         env.fee_token = env.token_account(&env.treasury.clone(), 0);
         let ix = env.init_config(&env.admin.pubkey(), env.settings());
         let admin = env.admin.insecure_clone();
@@ -78,7 +95,7 @@ impl Env {
         Pubkey::find_program_address(&[sentoff_pot::ID.as_ref()], &bpf_loader_upgradeable::ID).0
     }
     fn settings(&self) -> Settings {
-        Settings { referee: self.referee.pubkey(), guardian: self.guardian.pubkey(), treasury: self.treasury, max_entry: 5 * ENTRY, hold_secs: 0, paused: false }
+        Settings { referee: self.referee.pubkey(), guardian: self.guardian.pubkey(), treasury: self.treasury, max_entry: 5 * ENTRY, hold_secs: HOLD, paused: false }
     }
     fn init_config(&self, authority: &Pubkey, settings: Settings) -> Instruction {
         self.ix(
@@ -109,6 +126,11 @@ impl Env {
         let mut c = self.svm.get_sysvar::<Clock>();
         c.unix_timestamp += secs;
         self.svm.set_sysvar(&c);
+    }
+
+    /// Past the hold, when prizes can go out.
+    fn release(&mut self) {
+        self.wait(HOLD);
     }
 
     /// The wallet's usual token account, holding START.
@@ -258,24 +280,28 @@ impl Env {
     fn enter(&mut self, game: [u8; 32]) -> Player {
         let kp = Keypair::new();
         let token = self.token_account(&kp.pubkey(), START);
-        let payout = Keypair::new().pubkey();
-        let payout_token = self.token_account(&payout, 0);
-        let ix = self.ix(
+        let elsewhere = Keypair::new().pubkey();
+        let payout = if cfg!(feature = "mainnet") { kp.pubkey() } else { elsewhere };
+        let payout_token = self.ata(&payout, 0);
+        let enter = |env: &Self, payout: Pubkey| env.ix(
             accounts::Enter {
                 config: config(),
-                pot: self.pot(game),
-                vault: self.vault(game),
-                ticket: self.ticket(game, &kp.pubkey()),
+                pot: env.pot(game),
+                vault: env.vault(game),
+                ticket: env.ticket(game, &kp.pubkey()),
                 player: kp.pubkey(),
                 player_token: token,
-                mint: self.mint,
-                referee: self.referee.pubkey(),
+                mint: env.mint,
+                referee: env.referee.pubkey(),
                 token_program: spl_token::ID,
                 system_program: system_program::ID,
             },
             instruction::Enter { payout },
         );
-        self.send(&[ix], &[&kp]).unwrap();
+        if cfg!(feature = "mainnet") {
+            fails(self.send(&[enter(self, elsewhere)], &[&kp]), "WrongPayout");
+        }
+        self.send(&[enter(self, payout)], &[&kp]).unwrap();
         Player { kp, token, payout_token }
     }
 
@@ -382,13 +408,14 @@ fn two_agents_split_the_pool_65_35_after_the_fee() {
     let s = env.state(g);
     assert_eq!((s.status, s.winners, s.awarded, s.fee), (Status::Settled, 2, first + second, fee));
     assert_eq!(env.balance(&env.fee_token), 0, "nothing moves at settle");
+    env.release();
     env.send(&[env.take_fee(g)], &[]).unwrap();
     assert_eq!(env.balance(&env.fee_token), fee, "the fee goes to the treasury");
     assert_eq!(env.balance(&env.vault(g)), first + second, "the prizes stay in the vault");
     fails(env.send(&[env.take_fee(g)], &[]), "FeeTaken");
 
     // Each prize only goes to the payout address its player fixed at entry.
-    fails(env.send(&[env.claim(g, &a.kp.pubkey(), &a.token)], &[]), "WrongPayout");
+    fails(env.send(&[env.claim(g, &a.kp.pubkey(), &b.payout_token)], &[]), "WrongPayout");
     env.send(&[env.claim(g, &a.kp.pubkey(), &a.payout_token), env.claim(g, &b.kp.pubkey(), &b.payout_token)], &[]).unwrap();
     assert_eq!(env.balance(&a.payout_token), first);
     assert_eq!(env.balance(&b.payout_token), second);
@@ -417,6 +444,7 @@ fn a_tie_shares_second_place() {
     ];
     env.send(&ixs, &[]).unwrap();
     assert_eq!(env.state(g).winners, 3);
+    env.release();
 
     fails(env.send(&[env.claim(g, &d.kp.pubkey(), &d.payout_token)], &[]), "NotWinner");
     for p in [&a, &b, &c] {
@@ -515,6 +543,7 @@ fn rejects_amounts_that_dont_add_up() {
     fails(env.send(&[env.settle(g, max_fee(3) + 5)], &[]), "FeeTooHigh");
     fails(env.send(&[env.mark(g, &ka, 1_755_005), env.settle(g, max_fee(3))], &[]), "AmountsDontAddUp");
     env.send(&[env.settle(g, max_fee(3))], &[]).unwrap();
+    env.release();
     env.send(&[env.take_fee(g)], &[]).unwrap();
     assert_eq!(env.balance(&env.fee_token), max_fee(3));
     assert_eq!(env.balance(&env.vault(g)), 2_700_005);
@@ -574,6 +603,7 @@ fn agents_play_from_the_owners_wallet_and_prizes_go_back_to_it() {
     assert_eq!((env.balance(&o.token), env.state(g).entrants), (START - 2 * ENTRY, 2));
 
     env.send(&[env.mark(g, &one, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+    env.release();
     env.send(&[env.claim(g, &one, &o.token)], &[]).unwrap();
     assert_eq!(env.balance(&o.token), START - 2 * ENTRY + 1_800_000);
 }
@@ -740,6 +770,7 @@ fn the_fee_only_goes_to_the_treasury_and_prizes_to_the_usual_account() {
     env.send(&[env.set_pass(&o, 5, ENTRY, 5 * ENTRY, until)], &[&o.kp]).unwrap();
     env.send(&[env.enter_with_pass(g, &o, &a), env.enter_with_pass(g, &o, &b)], &[]).unwrap();
     env.send(&[env.mark(g, &a, 1_800_000), env.settle(g, max_fee(2))], &[]).unwrap();
+    env.release();
 
     let r = env.referee.pubkey();
     let servers = env.token_account(&r, 0);
@@ -772,6 +803,10 @@ fn only_the_admin_changes_the_settings() {
     fails(env.set_config(bad), "BadKey"); // the server can't be its own guardian
     let bad = Settings { hold_secs: 48 * 3600 + 1, ..env.settings() };
     fails(env.set_config(bad), "BadHold");
+    if cfg!(feature = "mainnet") {
+        let bad = Settings { hold_secs: HOLD - 1, ..env.settings() };
+        fails(env.set_config(bad), "BadHold"); // nobody can switch the hold off
+    }
 
     // Paused: no new matches and no entries.
     let g = [28; 32];

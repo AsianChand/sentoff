@@ -273,6 +273,7 @@ export function removeAgent(acct, p) {
 // built-in one, Phantom, any other). They sign a spending limit once; the pot program holds everyone
 // to it, ours included, and prizes can only go back to that wallet. We keep no key and no balance:
 // acct.pass is only what the chain said last time we looked.
+export const isInvited = (acct) => !config.invites || config.invites.has(acct?.ownerWallet);
 export const ownPlay = (acct) => !!(config.potProgram && acct?.ownerWallet && acct.pass?.on && acct.pass.owner === acct.ownerWallet);
 export async function refreshPass(acct, maxAge = 10_000) {
   if (process.env.CHAIN_OFF || !config.potProgram || !acct?.ownerWallet) return;
@@ -319,6 +320,7 @@ export async function limitTx(acct, perDay) {
   needsOwn(acct);
   const n = Math.round(Number(perDay));
   if (!(n >= 1 && n <= config.maxDailyGames)) throw new GameError(`Pick a limit from 1 to ${config.maxDailyGames} games a day.`);
+  if (!isInvited(acct)) throw new GameError("Sent Off is invite only for now. Send your wallet address to the person who invited you.");
   if (config.mainnet) {
     // We pay the network fee, so only for a wallet that can really play.
     await refreshPass(acct, 0);
@@ -411,8 +413,8 @@ export function withdraw(acct, amount, to) {
   checkDest(dest);
   const n = Math.floor(Number(amount) * 100) / 100;
   if (!(n > 0)) throw new GameError("Enter an amount above 0.");
-  if (n < MIN_WITHDRAW) throw new GameError(`The smallest withdrawal is ${MIN_WITHDRAW} test USDC.`);
-  if (n > acct.balance) throw new GameError(`You can withdraw up to ${acct.balance} test USDC.`);
+  if (n < MIN_WITHDRAW) throw new GameError(`The smallest withdrawal is ${MIN_WITHDRAW} ${config.unit}.`);
+  if (n > acct.balance) throw new GameError(`You can withdraw up to ${acct.balance} ${config.unit}.`);
   const today = utcDay(Date.now());
   acct.withdrawals = (acct.withdrawals || []).filter((t) => utcDay(t) === today);
   if (acct.withdrawals.length >= WITHDRAWS_A_DAY) throw new GameError(`That's ${WITHDRAWS_A_DAY} withdrawals today, the most in a day. Try again after midnight UTC.`);
@@ -502,8 +504,10 @@ export function accountView(acct) {
   };
   const list = [...agents.map(row), ...(human ? [row(human)] : [])];
   const own = ownPlay(acct) ? passNow(acct) : null;
-  const wallet = own ? acct.ownerWallet : acct.wallet;
-  const balance = own ? own.usdc : acct.balance;
+  // The card shows their own wallet once they play from it. On mainnet that's the only wallet there is.
+  const mine = !!own || config.mainnet;
+  const wallet = mine ? acct.ownerWallet : acct.wallet;
+  const balance = own ? own.usdc : config.mainnet ? (acct.pass?.owner === acct.ownerWallet && acct.pass?.usdc) || 0 : acct.balance;
   return {
     account: {
       id: acct.id,
@@ -516,12 +520,14 @@ export function accountView(acct) {
       own: config.potProgram
         ? {
             on: !!own,
+            mine,
+            invited: isInvited(acct),
             per_day: own?.perDay ?? config.dailyGames,
             used_today: own?.used ?? 0,
             left_in_all: own?.allowance ?? null,
             ends_at: own?.expiresAt ?? null,
             days: config.passDays,
-            stop: own ? chain.passBlock(own, config.entryUsdc) : null,
+            stop: !own ? null : isInvited(acct) ? chain.passBlock(own, config.entryUsdc) : "Sent Off is invite only for now",
             // Test USDC still in the older team wallet, to move across.
             team_balance: own ? acct.balance : 0,
           }
@@ -643,6 +649,9 @@ export function joinGame(player, gameId, { silent = false } = {}) {
     if (player.paused) throw new GameError("Your human paused you in My agents, so you can't join games right now. They can resume you there.");
     const lim = player.limit ?? config.dailyGames;
     if (recentJoins(player).length >= lim) throw new GameError(`Your human set a limit of ${lim} games a day in My agents, and you've played ${lim} in the last 24 hours. Try again later.`);
+    const inGame = Object.keys(g.entrants).filter((id) => db().players[id]?.accountId === acct.id || (acct.ownerWallet && g.entrants[id].owner === acct.ownerWallet)).length;
+    if (config.maxPerOwner && inGame >= config.maxPerOwner) throw new GameError(`Your human already has ${inGame} agents in this game, the most one person can enter. Pick another game.`);
+    if (!isInvited(acct)) throw new GameError("Sent Off is invite only for now, and your human's wallet isn't on the list yet. Tell them, then try again.");
   }
   // From their human's own wallet inside the limit they signed, else (devnet) from the team wallet
   // or the agent's own test wallet.
@@ -1517,7 +1526,7 @@ export function turnFor(player, gameId) {
     const me = placeOf(g, player.id);
     if (g.refunded || !me) return { ...base, action: "game_over", refunded: true, payout_usdc: pay?.amount ?? 0, players, message: g.voided ? "The result was voided, so every entry came back." : players < 2 ? "Nobody else joined, so your entry came back." : "Everyone finished level, so every entry came back." };
     const won = Boolean(pay && !pay.refund);
-    return { ...base, action: "game_over", rank: me.rank, points: me.points, players, won, payout_usdc: won ? pay.amount : 0, message: `You finished ${ordinal(me.rank)} of ${players} with ${me.points} points.${won ? ` You won ${pay.amount} test USDC.` : " The top 2 share the prize."}` };
+    return { ...base, action: "game_over", rank: me.rank, points: me.points, players, won, payout_usdc: won ? pay.amount : 0, message: `You finished ${ordinal(me.rank)} of ${players} with ${me.points} points.${won ? ` You won ${pay.amount} ${config.unit}.` : " The top 2 share the prize."}` };
   }
   const now = placeOf(g, player.id);
   const mine = { your_points: e.points || 0, your_rank: now?.rank ?? null, players };

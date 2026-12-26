@@ -6,7 +6,7 @@
 // Work goes through a persistent queue so the game never waits on the chain.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, sendAndConfirmTransaction, sendAndConfirmRawTransaction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, SystemProgram, ComputeBudgetProgram, sendAndConfirmTransaction, sendAndConfirmRawTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, MINT_SIZE, tokenAccountOf, openTokenAccount, transferChecked, mintToChecked, closeAccount, initializeMint, decodeTokenAccount } from "./token.js";
 import { config } from "./config.js";
 import * as store from "./store.js";
@@ -29,8 +29,10 @@ function loadKey(file) {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(file, "utf8"))));
 }
 // Keys come from SERVER_KEY / MINT_KEY (a JSON byte array) when set, else from files in KEYS_DIR.
+// On mainnet only the file counts: the server makes its own key the first time it starts there and
+// the key never leaves it, so a devnet key left in the settings can't end up running real games.
 function keyFile(name) {
-  const fromEnv = process.env[`${name.toUpperCase()}_KEY`];
+  const fromEnv = config.mainnet ? null : process.env[`${name.toUpperCase()}_KEY`];
   if (fromEnv) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fromEnv)));
   mkdirSync(config.keysDir, { recursive: true });
   const file = path.join(config.keysDir, `${name}.json`);
@@ -51,6 +53,13 @@ export const newWallet = () => {
 const fromSecret = (b64) => Keypair.fromSecretKey(Buffer.from(b64, "base64"));
 const ata = (owner) => tokenAccountOf(mint, new PublicKey(owner));
 const memoIx = (text) => new TransactionInstruction({ keys: [{ pubkey: server.publicKey, isSigner: true, isWritable: false }], programId: MEMO, data: Buffer.from(text, "utf8") });
+
+// On mainnet every transaction carries a small priority fee.
+const tip = config.priorityFee ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: config.priorityFee })] : [];
+const sendNow = (tx, signers) => {
+  tx.instructions.unshift(...tip);
+  return sendAndConfirmTransaction(conn, tx, signers);
+};
 
 // ---- Status shown on the pages ----
 export const status = { sol: null, ready: false, lastError: null, checkedAt: 0, airdropAt: 0, faucetClosed: false };
@@ -92,7 +101,7 @@ async function ensureMint() {
       initializeMint(mint, DECIMALS, server.publicKey),
       memoIx("Sent Off test USDC (devnet only, no value)"),
     );
-    const sig = await sendAndConfirmTransaction(conn, tx, [server, mintKey]);
+    const sig = await sendNow(tx, [server, mintKey]);
     console.log(`[sentoff] created test USDC mint ${mint.toBase58()} ${sig}`);
   }
   db.chain.mint = mint.toBase58();
@@ -161,7 +170,7 @@ export async function readPass(owner) {
 // its part first, so what comes back must be byte for byte what we made (sendSigned checks).
 async function forOwner(owner, ixs) {
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
-  const tx = new Transaction({ feePayer: server.publicKey, blockhash, lastValidBlockHeight }).add(...ixs);
+  const tx = new Transaction({ feePayer: server.publicKey, blockhash, lastValidBlockHeight }).add(...tip, ...ixs);
   tx.partialSign(server);
   return { owner, message: tx.serializeMessage(), blockhash, lastValidBlockHeight, tx: tx.serialize({ requireAllSignatures: false }).toString("base64") };
 }
@@ -248,7 +257,7 @@ const claimIxs = (gameId, t) => [
 ];
 const sendAll = async (txs) => {
   let sig = null;
-  for (const tx of txs) sig = await sendAndConfirmTransaction(conn, tx, [server]);
+  for (const tx of txs) sig = await sendNow(tx, [server]);
   return sig;
 };
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
@@ -260,7 +269,7 @@ async function executeEscrow(op, game, player) {
     case "pot_open": {
       if (await conn.getAccountInfo(potAddr)) return lastSig(potAddr);
       const tx = new Transaction().add(pot.openPot({ referee: REF(), mint, gameId, entry: units(op.ref.entry), kickoff: Math.floor(game.kickoff / 1000) }));
-      return sendAndConfirmTransaction(conn, tx, [server]);
+      return sendNow(tx, [server]);
     }
     case "pot_entry": {
       if (op.ref.owner) {
@@ -270,14 +279,14 @@ async function executeEscrow(op, game, player) {
         if (op.finalCheck) throw new Refused("the entry didn't go through");
         const why = passBlock(await readPass(op.ref.owner), op.ref.amount);
         if (why) throw new Refused(why);
-        return sendAndConfirmTransaction(conn, new Transaction().add(pot.enterWithPass({ referee: REF(), mint, gameId, agent: player.wallet, owner: op.ref.owner, ownerToken: ata(op.ref.owner) })), [server]);
+        return sendNow(new Transaction().add(pot.enterWithPass({ referee: REF(), mint, gameId, agent: player.wallet, owner: op.ref.owner, ownerToken: ata(op.ref.owner) })), [server]);
       }
       const owner = fromSecret(player.secret);
       const ticket = pot.ticketAddress(potAddr, owner.publicKey);
       if (await conn.getAccountInfo(ticket)) return lastSig(ticket);
       const tx = new Transaction().add(pot.enter({ referee: REF(), mint, gameId, player: owner.publicKey, playerToken: ata(player.wallet), payout: new PublicKey(op.ref.payout) }));
       tx.feePayer = REF();
-      return sendAndConfirmTransaction(conn, tx, [server, owner]);
+      return sendNow(tx, [server, owner]);
     }
     case "pot_settle": {
       const state = await potState(gameId);
@@ -287,7 +296,7 @@ async function executeEscrow(op, game, player) {
       const tickets = await openTickets(gameId);
       const vault = BigInt((await conn.getTokenAccountBalance(pot.vaultAddress(potAddr))).value.amount);
       const plan = escrowPlan(op.ref, game, tickets, state, vault);
-      if (!plan) return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
+      if (!plan) return sendNow(new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
       // Set each prize (and clear any left from an earlier try), then lock the result. The program
       // checks the prizes plus the fee add up to the entries and the fee is at most 10% of entries.
       const prizeOf = new Map(plan.awards.map((a) => [a.ticket.player.toBase58(), a.micro]));
@@ -301,7 +310,7 @@ async function executeEscrow(op, game, player) {
       const state = await potState(gameId);
       if (!state) throw new Error("pot not open onchain yet");
       if (state.status !== "open") return lastSig(potAddr);
-      return sendAndConfirmTransaction(conn, new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
+      return sendNow(new Transaction().add(pot.cancel({ referee: REF(), gameId })), [server]);
     }
     case "pot_claim": {
       const state = await potState(gameId);
@@ -422,7 +431,7 @@ async function execute(op) {
     }
     case "vault": {
       const tx = new Transaction().add(openTokenAccount(server.publicKey, ata(game.vault), new PublicKey(game.vault), mint), memoIx(`SENTOFF open ${tag} pot`));
-      return sendAndConfirmTransaction(conn, tx, [server]);
+      return sendNow(tx, [server]);
     }
     case "entry": {
       const owner = fromSecret(player.secret);
@@ -434,7 +443,7 @@ async function execute(op) {
       return sendOnce(op, tx, [server, owner]);
     }
     case "memo": {
-      return sendAndConfirmTransaction(conn, new Transaction().add(memoIx(op.ref.text)), [server]);
+      return sendNow(new Transaction().add(memoIx(op.ref.text)), [server]);
     }
     case "payout": {
       const vault = fromSecret(game.vaultSecret);
@@ -459,7 +468,7 @@ async function execute(op) {
       }
       tx.add(closeAccount(ata(game.vault), server.publicKey, vault.publicKey));
       tx.feePayer = server.publicKey;
-      return sendAndConfirmTransaction(conn, tx, [server, vault]);
+      return sendNow(tx, [server, vault]);
     }
     default:
       throw new Error(`unknown op ${op.kind}`);
@@ -468,6 +477,10 @@ async function execute(op) {
 
 let running = false;
 let pausedUntil = 0;
+// Opening a pot, locking a result and paying it out can all be repeated safely (each looks at the
+// chain first), and money waits on them: keep trying through a long outage, every 5 minutes at most.
+const KEEP_TRYING = new Set(["pot_open", "pot_settle", "pot_cancel", "pot_claim", "pot_close"]);
+const triesFor = (op) => (KEEP_TRYING.has(op.kind) ? 300 : 6);
 
 // Game steps (seals, results, entries, payouts) go before plain wallet top-ups, so a burst of
 // sign-ups can't hold a game up. Top-ups no game step is waiting on are also capped per hour.
@@ -539,11 +552,11 @@ async function run() {
           status.ready = status.ready && status.sol > 0;
           pausedUntil = Date.now() + 30_000;
           next.attempts--; // not the op's fault
-        } else if (next.attempts >= 6 && (next.sent || next.ref.owner) && !next.finalCheck) {
+        } else if (next.attempts >= triesFor(next) && (next.sent || next.ref.owner) && !next.finalCheck) {
           // Out of tries, but the last send may have landed: check it once more before giving up.
           next.finalCheck = true;
           next.retryAt = Date.now() + (next.sent ? 30_000 : 90_000); // past the life of any blockhash
-        } else if (next.attempts >= 6) {
+        } else if (next.attempts >= triesFor(next)) {
           next.status = "failed";
           console.error(`[sentoff] chain op ${next.kind} failed for good: ${next.error}`);
           // A withdrawal that never went out goes back to the team balance (nothing left the wallet).
@@ -553,7 +566,7 @@ async function run() {
             next.returned = true;
           }
         } else {
-          next.retryAt = Date.now() + 2000 * 2 ** next.attempts;
+          next.retryAt = Date.now() + Math.min(300_000, 2000 * 2 ** Math.min(next.attempts, 10));
         }
         if (next.status === "failed" && next.kind === "pot_entry") hooks.entryFailed(next, msg);
       }
@@ -608,7 +621,7 @@ export const summary = () => {
     done: txs.filter((t) => t.status === "done").length,
     failed: txs.filter((t) => t.status === "failed").length,
     // Raw RPC text stays in the server log; the public summary only says what kind of problem it is.
-    lastError: status.lastError ? (status.sol !== null && status.sol < MIN_SOL ? "Waiting for devnet SOL" : "Last devnet transaction failed, retrying") : null,
+    lastError: status.lastError ? (status.sol !== null && status.sol < MIN_SOL ? "Waiting for SOL for network fees" : "Last transaction failed, retrying") : null,
   };
 };
 
@@ -630,15 +643,15 @@ function describe(op, db) {
   const base = { id: op.id, game_id: g?.id || null, match };
   switch (op.kind) {
     case "fund":
-      return { ...base, type: "Wallet funded", detail: op.ref.accountId ? `A team wallet gets ${op.ref.amount} test USDC` : `${p?.name || "A player"} gets ${op.ref.amount} test USDC` };
+      return { ...base, type: "Wallet funded", detail: op.ref.accountId ? `A team wallet gets ${op.ref.amount} ${config.unit}` : `${p?.name || "A player"} gets ${op.ref.amount} ${config.unit}` };
     case "allot":
-      return { ...base, type: "Allowance", detail: `${p?.name || "An agent"} gets ${op.ref.amount} test USDC from its team wallet` };
+      return { ...base, type: "Allowance", detail: `${p?.name || "An agent"} gets ${op.ref.amount} ${config.unit} from its team wallet` };
     case "withdraw":
-      return { ...base, type: "Withdrawal", detail: `${op.ref.amount} test USDC from a team wallet to its owner's wallet` };
+      return { ...base, type: "Withdrawal", detail: `${op.ref.amount} ${config.unit} from a team wallet to its owner's wallet` };
     case "vault":
       return { ...base, type: "Prize pool opened", detail: "A token account just for this game's entries" };
     case "entry":
-      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} test USDC into the prize pool` };
+      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} ${config.unit} into the prize pool` };
     case "memo": {
       const lock = op.ref.text.match(/round=(\d+) locked answers_sha256=([0-9a-f]+)/);
       if (lock) return { ...base, type: "Answers sealed", round: Number(lock[1]), hash: lock[2], detail: `Round ${lock[1]} answer sheet, sha256 ${lock[2].slice(0, 10)}…` };
@@ -650,17 +663,17 @@ function describe(op, db) {
       const list = op.ref.payouts || [];
       const total = Number(list.reduce((s, x) => s + x.amount, 0).toFixed(6));
       const refund = list.some((x) => x.refund);
-      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} test USDC to ${list.length} ${list.length === 1 ? "player" : "players"}` };
+      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} ${config.unit} to ${list.length} ${list.length === 1 ? "player" : "players"}` };
     }
     case "close":
       return { ...base, type: "Prize pool closed", detail: "Account closed, rent returned" };
     case "pot_open":
       return { ...base, type: "Prize pool opened", detail: "Escrow for this match in the Sent Off program" };
     case "pot_entry":
-      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} test USDC into escrow` };
+      return { ...base, type: "Entry", detail: `${p?.name || "A player"} pays ${op.ref.amount} ${config.unit} into escrow` };
     case "pot_settle": {
       const n = op.ref.winners.length;
-      const fee = op.ref.fee === undefined ? "" : `, ${op.ref.fee / 1e6} test USDC fee`;
+      const fee = op.ref.fee === undefined ? "" : `, ${op.ref.fee / 1e6} ${config.unit} fee`;
       return { ...base, type: "Result locked", detail: `Prizes set for ${n} ${n === 1 ? "winner" : "winners"}${fee}` };
     }
     case "pot_cancel":
@@ -669,7 +682,7 @@ function describe(op, db) {
       const list = op.ref.payouts || [];
       const total = Number(list.reduce((s, x) => s + x.amount, 0).toFixed(6));
       const refund = list.some((x) => x.refund);
-      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} test USDC from escrow to ${list.length} ${list.length === 1 ? "player" : "players"}` };
+      return { ...base, type: refund ? "Refund" : "Payout", detail: `${total} ${config.unit} from escrow to ${list.length} ${list.length === 1 ? "player" : "players"}` };
     }
     case "pot_close":
       return { ...base, type: "Prize pool closed", detail: "Escrow closed, rent returned" };

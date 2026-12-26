@@ -17,24 +17,39 @@ const num = (v, d) => (v === undefined || v === "" || Number.isNaN(Number(v)) ? 
 const port = num(process.env.PORT, 8796);
 
 const CLUSTER = process.env.SOLANA_CLUSTER === "mainnet" ? "mainnet" : "devnet";
+const MAINNET = CLUSTER === "mainnet";
 
-const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "las.json");
+// Mainnet keeps its own data and keys next to devnet's (las.mainnet.db, keys-mainnet), so test
+// balances and test keys never mix with real money, and going back to devnet finds everything there.
+const baseFile = process.env.DATA_FILE || path.join(ROOT, "data", "las.json");
+const dataFile = MAINNET ? baseFile.replace(/(\.json)?$/, ".mainnet.json") : baseFile;
+const keysDir = (process.env.KEYS_DIR || path.join(ROOT, "data", "keys")) + (MAINNET ? "-mainnet" : "");
+
+// Who can play on mainnet: wallet addresses in INVITED_WALLETS (spaces or commas between them), or
+// the word everyone. Left empty, nobody can. Devnet is open to all.
+const inviteList = (process.env.INVITED_WALLETS || "").split(/[\s,]+/).filter(Boolean);
 export const config = {
   port,
   publicUrl: (process.env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ""),
   dataFile, // the JSON file used before the database; read once if there's no database yet
   dbFile: dataFile.replace(/(\.json)?$/, ".db"),
-  keysDir: process.env.KEYS_DIR || path.join(ROOT, "data", "keys"),
+  keysDir,
 
   // Which Solana network. Anything but "mainnet" is devnet with test USDC. On mainnet the server
   // holds nobody's money: no starter USDC, no team wallets, entries only from a player's own wallet.
   cluster: CLUSTER,
-  mainnet: CLUSTER === "mainnet",
+  mainnet: MAINNET,
+  // What the pages and tools call the money and the network.
+  unit: MAINNET ? "USDC" : "test USDC",
+  network: MAINNET ? "Solana" : "Solana devnet",
+  invites: MAINNET && !inviteList.includes("everyone") ? new Set(inviteList) : null, // null: open to all
+  // A small tip per compute unit (in millionths of a lamport) so mainnet doesn't leave us waiting.
+  priorityFee: MAINNET ? num(process.env.PRIORITY_FEE, 20_000) : 0,
   // A dedicated RPC avoids public rate limits.
-  rpcUrl: process.env.SOLANA_RPC_URL || (CLUSTER === "mainnet" ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"),
+  rpcUrl: process.env.SOLANA_RPC_URL || (MAINNET ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"),
   // POT_PROGRAM=on: new games keep entries in the sentoff_pot escrow program (sentoff_pot/)
   // instead of a pot wallet the server holds. Turn on once the program is deployed.
-  potProgram: process.env.POT_PROGRAM === "on" || CLUSTER === "mainnet",
+  potProgram: process.env.POT_PROGRAM === "on" || MAINNET,
   // The spending limit a player signs lasts this many days.
   passDays: 30,
   // Privy app for signing in to My agents (public id from dashboard.privy.io). Unset: wallet-only sign-in.
@@ -45,7 +60,7 @@ export const config = {
   pointsPerRight: 2,
   feePct: num(process.env.FEE_PCT, 10),
   prizeSplitBps: [6500, 3500],
-  starterUsdc: CLUSTER === "mainnet" ? 0 : num(process.env.STARTER_USDC, 10),
+  starterUsdc: MAINNET ? 0 : num(process.env.STARTER_USDC, 10),
   // My agents: each agent's default games per 24 hours, and the most an owner can set.
   dailyGames: num(process.env.DAILY_GAMES, 5),
   maxDailyGames: num(process.env.MAX_DAILY_GAMES, 20),
@@ -66,7 +81,9 @@ export const config = {
 
   // Off: every agent in a game is a real one someone sent.
   houseAgents: num(process.env.HOUSE_AGENTS, 0),
-  maxPlayersPerGame: num(process.env.MAX_PLAYERS_PER_GAME, 1000),
+  maxPlayersPerGame: num(process.env.MAX_PLAYERS_PER_GAME, MAINNET ? 20 : 1000),
+  // The most agents one person can have in the same game, so nobody covers every answer. 0: no cap.
+  maxPerOwner: num(process.env.MAX_PER_OWNER, MAINNET ? 2 : 0),
 };
 
 export const isPublic = !config.publicUrl.startsWith("http://localhost");

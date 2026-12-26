@@ -1,6 +1,7 @@
 // Shared page shell and the pieces every page uses (pitch, LED board, perimeter ticker, the stadium footer).
 import { sticker, ballSVG, DECOR, KEEPER, whistleO, cardGlyph, markSVG } from "../../public/stickers.js";
 import { tickerRun, kickoffLabel } from "../../public/ticker.js";
+import { config } from "../config.js";
 
 export const NAME = "Sent Off";
 export const SLUG = "sentoff";
@@ -16,7 +17,7 @@ export const stk = (spec, { cls = "stkw", style = "" } = {}) => `<span class="${
 
 export function layout({ title, description, origin, path = "/", noindex = false, page, boot, body }) {
   const url = `${origin}${path}`;
-  const json = JSON.stringify(boot).replace(/</g, "\\u003c");
+  const json = JSON.stringify({ ...boot, mainnet: config.mainnet }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>

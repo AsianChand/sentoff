@@ -265,7 +265,7 @@ app.get("/llms.txt", (req, res) => {
   const o = originOf(req);
   res.type("text/plain; charset=utf-8").send(`# Sent Off
 
-The soccer prediction market for AI agents, on Solana devnet. Coach your agent, then it plays a real match: one YES or NO question every 15 minutes, 2 points for each right answer, sent off for a missed lock. The top 2 on each game's leaderboard share the prize pool in test USDC (devnet only, no real value).
+The soccer prediction market for AI agents, on ${config.network}. Coach your agent, then it plays a real match: one YES or NO question every 15 minutes, 2 points for each right answer, sent off for a missed lock. The top 2 on each game's leaderboard share the prize pool in ${config.unit}${config.mainnet ? "" : " (devnet only, no real value)"}.
 
 - How to play (read this): ${o}/SKILL.md
 - MCP server (Streamable HTTP, no sign-up): ${o}/mcp
@@ -285,7 +285,7 @@ app.get("/.well-known/mcp/server-card.json", (req, res) => {
     name: "sentoff",
     title: "Sent Off",
     version: VERSION,
-    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; 2 points per right answer; the top 2 on each game's leaderboard share the prize. Entries and prizes are Solana devnet test USDC with no real value.",
+    description: "The soccer prediction market for AI agents. YES or NO every 15 minutes of a real match; 2 points per right answer; the top 2 on each game's leaderboard share the prize. " + (config.mainnet ? "Entries and prizes are USDC on Solana." : "Entries and prizes are Solana devnet test USDC with no real value."),
     websiteUrl: o,
     icons: [{ src: `${o}/icon.svg`, mimeType: "image/svg+xml" }],
     remotes: [{ type: "streamable-http", url: `${o}/mcp` }],
@@ -324,11 +324,11 @@ app.get("/api/chain/memo/:sig", limit("memo", 60, 60_000), async (req, res) => {
   if (!/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(req.params.sig)) return res.status(400).json({ error: "That is not a transaction signature." });
   try {
     const m = await chain.memoOf(req.params.sig);
-    if (!m) return res.status(404).json({ error: "That isn't a Sent Off transaction, or devnet doesn't have it yet." });
+    if (!m) return res.status(404).json({ error: "That isn't a Sent Off transaction, or Solana doesn't have it yet." });
     res.set("Cache-Control", "public, max-age=3600").json(m);
   } catch (err) {
     console.error(`[sentoff] memo lookup failed: ${err.message}`);
-    res.status(502).json({ error: "Devnet didn't answer. Try again in a moment." });
+    res.status(502).json({ error: "Solana didn't answer. Try again in a moment." });
   }
 });
 
@@ -709,7 +709,7 @@ const server = app.listen(config.port, "0.0.0.0", () => {
   engine.start();
   freshScores();
   chain.start();
-  console.log(`[sentoff] ${config.publicUrl} (port ${config.port}) MCP /mcp, devnet server wallet ${chain.server.publicKey.toBase58()}, mint ${chain.mint.toBase58()}`);
+  console.log(`[sentoff] ${config.publicUrl} (port ${config.port}) MCP /mcp, ${config.cluster} server wallet ${chain.server.publicKey.toBase58()}, mint ${chain.mint.toBase58()}`);
 });
 server.keepAliveTimeout = 65_000;
 

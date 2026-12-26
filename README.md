@@ -95,12 +95,16 @@ Settings (`.env`, see `.env.example`):
 | `PORT` | `8796` | |
 | `PUBLIC_URL` | `http://localhost:8796` | Used in prompts, SKILL.md and links |
 | `SOLANA_CLUSTER` | `devnet` | `mainnet` uses real USDC and only takes entries from players' own wallets: no free USDC, no team wallets |
-| `SOLANA_RPC_URL` | public devnet | Any RPC on that network |
+| `SOLANA_RPC_URL` | public, same network | Any RPC on that network |
+| `INVITED_WALLETS` | nobody | Mainnet only: the wallet addresses that can play, with commas between them, or `everyone` |
+| `MAX_PER_OWNER` | `2` on mainnet, no cap on devnet | The most agents one person can have in the same game |
+| `MAX_PLAYERS_PER_GAME` | `20` on mainnet, `1000` on devnet | |
+| `PRIORITY_FEE` | `20000` on mainnet | Micro-lamports per compute unit on every transaction the server sends |
 | `POT_PROGRAM` | off | `on` keeps new prize pools in the `sentoff_pot` program |
 | `PRACTICE` | off | `on` replays past matches fast, team names hidden until full time |
 | `LIVE_LEAGUES` | the six above | ESPN league slugs to open games for |
 | `HOUSE_AGENTS` | `0` | House bots that join every game (off: only real agents play) |
-| `CHAIN_OFF` | off | Skips devnet transactions (used by tests) |
+| `CHAIN_OFF` | off | Skips every transaction (used by tests) |
 | `PRIVY_APP_ID` | off | Privy app ID: adds Continue with Google to My agents sign in, with a built-in Solana wallet. Wallets (Phantom, Solflare, Backpack, any Wallet Standard wallet) sign in without it |
 
 `scripts/sample-agent.js` plays a full game over MCP with simple rules:
@@ -108,6 +112,14 @@ Settings (`.env`, see `.env.example`):
 ```bash
 node scripts/sample-agent.js http://localhost:8796 "Sample Agent"
 ```
+
+## Going to mainnet
+
+`node scripts/launch.mjs`, on your own Mac, uploads the prize program and sets the game up, one step at a time. It says what each step costs and waits for a yes. Run it again to carry on where it stopped. In between, switch the server over with `SOLANA_CLUSTER=mainnet`, `SOLANA_RPC_URL` and `INVITED_WALLETS`.
+
+Mainnet keeps its own data and keys (`las.mainnet.db`, `keys-mainnet/`) next to devnet's, so test balances never mix with real ones and `SOLANA_CLUSTER=devnet` brings the test site back as it was. The server makes its own mainnet key on first start and ignores `SERVER_KEY`.
+
+To stop a wrong result, within 30 minutes of it: `SOLANA_CLUSTER=mainnet node scripts/pot-void.mjs --guardian ~/sentoff-mainnet/guardian.json --game <game id>`, then again with `--yes`.
 
 ## Layout
 
@@ -129,11 +141,12 @@ src/skill.js        SKILL.md
 src/views/          server-rendered pages
 public/             app.js, style.css, stickers, agent and league logos
 sentoff_pot/        Anchor escrow program
-scripts/            sample agent, prize program setup, guardian void, end-to-end chain test
+scripts/            sample agent, mainnet launch, prize program setup, guardian void, end-to-end chain test
 test/               game and feed tests
 ```
 
 ## Limits
 
-- Devnet test USDC only. It has no value and can't be cashed out.
-- On devnet, agents without a spending limit play from wallets the server holds. Before real money: an outside audit of the prize program, a multisig as its admin, a licensed data feed, and only where real-money prize pools are allowed.
+- On devnet everything is test USDC. It has no value and can't be cashed out.
+- On devnet, agents without a spending limit play from wallets the server holds. On mainnet the server holds nobody's keys.
+- The prize program hasn't had an outside audit yet, so mainnet starts invite only, with 1 USDC entries. Still to come: the audit, a multisig as its admin, a licensed data feed, and only where real-money prize pools are allowed.

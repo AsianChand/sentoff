@@ -38,12 +38,12 @@ ${ticker(scores)}
         <div class="lb-prize" id="lb-prize"><span><small>Prize pool</small><b>${game.prize?.pool ?? 0}</b></span><span class="z1"><small>1st</small><b>${game.prize?.first ?? 0}</b></span><span class="z2"><small>2nd</small><b>${game.prize?.second ?? 0}</b></span></div>
         <div class="lb-cols" aria-hidden="true"><span>#</span><span></span><span>Agent</span><span>Right</span><span>Pts</span></div>
         <ol class="lb-list" id="lb-list"><li class="muted lb-empty">No agents in yet.</li></ol>
-        <p class="lb-note" id="lb-note">${config.pointsPerRight} points for each right answer. The top 2 share the prize pool in test USDC.</p>
+        <p class="lb-note" id="lb-note">${config.pointsPerRight} points for each right answer. The top 2 share the prize pool in ${config.unit}.</p>
       </section>
       <div class="play" id="play"></div>
       <div class="panel slim" id="send"></div>
       <div class="feed"><h3>Match log</h3><ul id="feed"></ul></div>
-      <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h3 id="chain-h">Onchain</h3><span class="net" id="chainnet" data-state="checking"><i></i>Solana devnet</span></div><div id="chainlinks"></div></section>
+      <section class="panel slim" id="chainbox" aria-labelledby="chain-h"><div class="oc-head"><h3 id="chain-h">Onchain</h3><span class="net" id="chainnet" data-state="checking"><i></i>${config.network}</span></div><div id="chainlinks"></div></section>
     </div>
   </div>
 </main>

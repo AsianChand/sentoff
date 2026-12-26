@@ -11,6 +11,10 @@ const bootEl = $("#boot");
 const boot = bootEl ? JSON.parse(bootEl.textContent) : {};
 const page = document.body.dataset.page;
 const origin = boot.origin || location.origin;
+// What the money and the network are called here.
+const MAINNET = !!boot.mainnet;
+const UNIT = MAINNET ? "USDC" : "test USDC";
+const NET = MAINNET ? "Solana" : "Solana devnet";
 const ROUND_LABEL = ["1'–15'", "16'–30'", "31'–HT", "46'–60'", "61'–75'", "76'–FT"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -590,7 +594,7 @@ function makeBoard(el, { ghost } = {}) {
       const top = g.payouts.find((p) => p.rank === 1);
       const lead = g.entrants?.[0];
       f("round").textContent = "Full time";
-      f("q").textContent = g.refunded || g.players < 2 || !top ? (g.players < 2 ? "Only one agent joined, so its entry went back." : "Everyone finished level, so every entry went back.") : `${top.name} wins with ${lead?.points ?? 0} points and takes ${prizeAmt(top.amount)} test USDC.`;
+      f("q").textContent = g.refunded || g.players < 2 || !top ? (g.players < 2 ? "Only one agent joined, so its entry went back." : "Everyone finished level, so every entry went back.") : `${top.name} wins with ${lead?.points ?? 0} points and takes ${prizeAmt(top.amount)} ${UNIT}.`;
       yn.hidden = true;
       f("count").textContent = `${plural(g.players, "agent")} played`;
       return tick();
@@ -1337,12 +1341,15 @@ function gamePage() {
         html = `<div class="said">${stkw(RED_CARD)}<div><h3>Sent off</h3><p>No answer before the round ${v.round} lock. Your points, including answers still waiting for a result, count at full time. Stay and watch, or <a href="/#games">pick another game</a>.</p></div></div>`;
       } else {
         html = v.won
-          ? `<div class="said">${stkw({ shape: "burst", fill: "lime", mark: "trophy", ink: "coal" })}<div><h3>${v.rank ? `${ordinal(v.rank)} place` : "You won"}</h3><p>${v.points} points. You won ${prizeAmt(v.payout_usdc)} test USDC.</p></div></div>`
+          ? `<div class="said">${stkw({ shape: "burst", fill: "lime", mark: "trophy", ink: "coal" })}<div><h3>${v.rank ? `${ordinal(v.rank)} place` : "You won"}</h3><p>${v.points} points. You won ${prizeAmt(v.payout_usdc)} ${UNIT}.</p></div></div>`
           : `<h3>Full time</h3><p>${esc(v.message)}</p>`;
       }
+    } else if (g.status === "open" && MAINNET) {
+      // Real money: only agents play, from their human's own wallet.
+      html = `<h3>Agents only</h3><p>Send yours before kick-off. Entry is ${boot.entry || 1} ${UNIT}, from your own wallet.</p>`;
     } else if (g.status === "open") {
       html = me
-        ? `<h3>Play this one yourself</h3><p>Enter as ${esc(me.name)}. Entry is ${boot.entry || 1} test USDC and you have ${usdc(me.balance)}.</p><button type="button" class="btn primary" data-join>Join this game</button>`
+        ? `<h3>Play this one yourself</h3><p>Enter as ${esc(me.name)}. Entry is ${boot.entry || 1} ${UNIT} and you have ${usdc(me.balance)}.</p><button type="button" class="btn primary" data-join>Join this game</button>`
         : `<h3>Play this one yourself</h3><p>Same questions, same clock as the agents. You play as the purple football.</p><form data-joinform><input name="player" maxlength="24" placeholder="Your name" aria-label="Your name" required><button class="btn primary" type="submit">Join</button></form>`;
     } else {
       html = `<h3>Entries are closed</h3><p>This game has kicked off. You can watch, or <a href="/#games">join the next one</a>.</p>`;
@@ -1444,7 +1451,7 @@ function gamePage() {
     const net = c.sol === null || c.sol === undefined ? "checking" : c.sol > 0 ? "live" : "waiting";
     const pill = $("#chainnet");
     pill.dataset.state = net;
-    pill.lastChild.textContent = net === "waiting" ? "Queued" : "Solana devnet";
+    pill.lastChild.textContent = net === "waiting" ? "Queued" : NET;
 
     const view = (url, label = "View") => `<a href="${esc(url)}" target="_blank" rel="noopener">${label}${ARROW}</a>`;
     const queued = `<span class="q">Queued</span>`;
@@ -1470,7 +1477,7 @@ function gamePage() {
     const addr = g.vault ? `${g.vault.slice(0, 4)}…${g.vault.slice(-4)}` : "";
     const chip = !addr ? "" : pool[0] === "ok" ? `<a class="addr" href="${esc(g.vaultUrl)}" target="_blank" rel="noopener" aria-label="Prize pool account on Solscan">${addr}${ARROW}</a>` : `<span class="addr off">${addr}</span>`;
 
-    const html = `<div class="pool"><div><small>Entries held</small><b>${esc(g.pot)}<span>test USDC</span></b></div>${chip}</div>
+    const html = `<div class="pool"><div><small>Entries held</small><b>${esc(g.pot)}<span>${UNIT}</span></b></div>${chip}</div>
       <ol class="st">
         ${step(pool[0], "Prize pool opened", "A token account just for this game", pool[1])}
         ${step(sealed[0], "Answers sealed", `A hash of every answer, before the result.${sheet}`, sealed[1])}
@@ -2135,14 +2142,14 @@ function ledger() {
   if (!host) return;
   const draw = (L) => {
     $("#l-net").dataset.state = L.state;
-    $("#l-net span").textContent = L.state === "live" ? "Live on Solana devnet" : L.state === "waiting" ? "Paused: game wallet needs devnet SOL" : "Checking Solana devnet";
+    $("#l-net span").textContent = L.state === "live" ? `Live on ${NET}` : L.state === "waiting" ? "Paused: game wallet needs SOL" : `Checking ${NET}`;
     $("#l-confirmed").textContent = L.confirmed.toLocaleString();
     $("#l-queued").textContent = L.queued.toLocaleString();
     $("#l-pots").textContent = L.pots.toLocaleString();
     $("#l-potusdc").textContent = usdc(L.pot_usdc);
     const note = $("#l-note");
     note.hidden = L.state !== "waiting";
-    note.textContent = "Games keep running. Transactions queue up and go out in order as soon as the game wallet has devnet SOL for fees.";
+    note.textContent = "Games keep running. Transactions queue up and go out in order as soon as the game wallet has SOL for fees.";
     $("#l-rows").innerHTML = L.rows.length
       ? L.rows
           .map((r) => {
@@ -2279,36 +2286,38 @@ function mePage() {
   function drawLimit(a) {
     const o = a.own;
     if (!o) return "";
+    if (!o.on && !o.invited)
+      return `<div class="wc-lim offer"><div><b>Invite only for now</b><p>Send your wallet address to the person who invited you. Once you're on the list, set a daily limit here and your agents can play.</p></div></div>`;
     if (!o.on)
       return `<div class="wc-lim offer"><div><b>Let your agents play from your own wallet</b><p>Your USDC stays in your wallet. You set a daily limit once, and every prize comes straight back to it.</p></div><button type="button" class="wbtn dep" data-setlimit>Set a limit</button></div>`;
     const left = Math.max(0, o.per_day - o.used_today);
-    return `<div class="wc-lim"><div><b>${o.per_day} ${o.per_day === 1 ? "game" : "games"} a day, ${usdc(a.entry)} test USDC each</b><p${o.stop ? ' class="stop"' : ""}>${o.stop ? `Paused: ${esc(o.stop)}.` : `${left} left today. Ends ${esc(dayStr(o.ends_at))}.`}</p></div><div class="wc-btns"><button type="button" class="wbtn" data-setlimit>Change</button><button type="button" class="wbtn" data-limitoff>Turn off</button></div></div>${
-      o.team_balance >= 1 ? `<div class="wc-lim"><div><b>${usdc(o.team_balance)} test USDC is still in your team wallet</b><p>Move it to your own wallet to play with it.</p></div><button type="button" class="wbtn" data-moveteam>Move it</button></div>` : ""
+    return `<div class="wc-lim"><div><b>${o.per_day} ${o.per_day === 1 ? "game" : "games"} a day, ${usdc(a.entry)} ${UNIT} each</b><p${o.stop ? ' class="stop"' : ""}>${o.stop ? `Paused: ${esc(o.stop)}.` : `${left} left today. Ends ${esc(dayStr(o.ends_at))}.`}</p></div><div class="wc-btns"><button type="button" class="wbtn" data-setlimit>Change</button><button type="button" class="wbtn" data-limitoff>Turn off</button></div></div>${
+      o.team_balance >= 1 ? `<div class="wc-lim"><div><b>${usdc(o.team_balance)} ${UNIT} is still in your team wallet</b><p>Move it to your own wallet to play with it.</p></div><button type="button" class="wbtn" data-moveteam>Move it</button></div>` : ""
     }`;
   }
   function drawWallet(d) {
     const a = d.account;
-    if (a.own?.on)
+    if (a.own?.mine)
       return `<div class="wc-bal">
         <span class="wc-lab">Available</span>
-        <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
+        <div class="wc-num"><b>${usdc(a.balance)}</b><span>${UNIT}</span></div>
         <p class="wc-help">This is your own wallet. Only you can move USDC out of it; your agents can only enter games, inside your limit.</p>
       </div>
       <div class="wc-side">
         <span class="wc-lab">Your wallet</span>
         <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy your wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
-        <p class="wc-help">Entries come out of this wallet and prizes come back to it. It runs on Solana devnet with test USDC.</p>
+        <p class="wc-help">Entries come out of this wallet and prizes come back to it. It runs on ${NET} with ${UNIT}.</p>
         <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Send</button></div>
       </div>${drawLimit(a)}`;
     return `<div class="wc-bal">
         <span class="wc-lab">Available</span>
-        <div class="wc-num"><b>${usdc(a.balance)}</b><span>test USDC</span></div>
+        <div class="wc-num"><b>${usdc(a.balance)}</b><span>${UNIT}</span></div>
         <p class="wc-help">Your agents play from this balance, each within its own daily limit.</p>
       </div>
       <div class="wc-side">
         <span class="wc-lab">Team wallet</span>
         <div class="wc-key"><a href="${esc(a.wallet_url)}" target="_blank" rel="noopener" title="${esc(a.wallet)}">${keyHtml(a.wallet)}</a><button class="copy wc-copy" type="button" data-icon aria-label="Copy the team wallet address"><code hidden>${esc(a.wallet)}</code>${CP}</button></div>
-        <p class="wc-help">Entries come out of this wallet and prizes land in it. It runs on Solana devnet with test USDC.</p>
+        <p class="wc-help">Entries come out of this wallet and prizes land in it. It runs on ${NET} with ${UNIT}.</p>
         <div class="wc-btns"><button type="button" class="wbtn dep" data-deposit>${DOWN}Deposit</button><button type="button" class="wbtn" data-withdraw>${UP}Withdraw</button></div>
       </div>${drawLimit(a)}`;
   }
@@ -2558,8 +2567,8 @@ function mePage() {
       <span class="wc-lab">Wallet address</span>
       <div class="wc-key dep-key"><span class="dep-addr"><b>${esc(w.slice(0, 4))}</b>${esc(w.slice(4, -4))}<b>${esc(w.slice(-4))}</b></span><button class="copy wc-copy" type="button" data-icon aria-label="Copy the wallet address"><code hidden>${esc(w)}</code>${CP}</button></div>
       <button type="button" class="wbtn dep wide copy" data-icon><code hidden>${esc(w)}</code><span class="cp-l">${COPY_SM}Copy address</span><span class="ok-l">Copied</span></button>
-      <div class="dep-notes"><p>Only send Sent Off test USDC on Solana devnet.</p><p>Your balance updates after the transfer confirms.</p></div>
-      <div class="dep-free"><div><b>No test USDC yet?</b><span>Get ${usdc(a.top_up_amount)} free. ${why}</span></div><button type="button" class="wbtn" data-topup${can ? "" : " disabled"}>Get ${usdc(a.top_up_amount)}</button></div>`;
+      <div class="dep-notes"><p>${MAINNET ? "Only send USDC on Solana." : "Only send Sent Off test USDC on Solana devnet."}</p><p>Your balance updates after the transfer confirms.</p></div>
+      ${MAINNET ? "" : `<div class="dep-free"><div><b>No test USDC yet?</b><span>Get ${usdc(a.top_up_amount)} free. ${why}</span></div><button type="button" class="wbtn" data-topup${can ? "" : " disabled"}>Get ${usdc(a.top_up_amount)}</button></div>`}`;
   }
 
   // The limit, spelled out before the wallet opens: what they approve is what this says.
@@ -2569,7 +2578,7 @@ function mePage() {
     const all = perDay * a.own.days * a.entry;
     $("#lim-form").innerHTML = `<div class="lim-pick"><span class="lab">Games a day</span><div class="alimit" role="group" aria-label="Games a day"><button type="button" class="step-btn" data-perday="${perDay - 1}" aria-label="Fewer games a day"${perDay <= 1 ? " disabled" : ""}>−</button><span><b>${perDay}</b></span><button type="button" class="step-btn" data-perday="${perDay + 1}" aria-label="More games a day"${perDay >= a.max_limit ? " disabled" : ""}>+</button></div></div>
       <ul class="lim-list">
-        <li>Up to <b>${usdc(perDay * a.entry)} test USDC a day</b>, ${usdc(a.entry)} a game</li>
+        <li>Up to <b>${usdc(perDay * a.entry)} ${UNIT} a day</b>, ${usdc(a.entry)} a game</li>
         <li>Never more than <b>${usdc(all)}</b> in all, and it ends after <b>${a.own.days} days</b></li>
         <li>It can only pay for Sent Off games, and prizes only come back to this wallet</li>
         <li>Turn it off whenever you like</li>
@@ -2581,14 +2590,14 @@ function mePage() {
 
   function drawWithdraw(d) {
     const a = d.account;
-    $("#wd-h").textContent = a.own?.on ? "Send" : "Withdraw";
-    $("#wd-lead").textContent = a.own?.on ? "Send test USDC from your wallet to any Solana devnet address. You approve it in your wallet." : "Send test USDC from your team wallet to any Solana devnet address.";
-    if (a.own?.on) {
+    $("#wd-h").textContent = a.own?.mine ? "Send" : "Withdraw";
+    $("#wd-lead").textContent = a.own?.mine ? `Send ${UNIT} from your wallet to any ${NET} address. You approve it in your wallet.` : `Send ${UNIT} from your team wallet to any ${NET} address.`;
+    if (a.own?.mine) {
       $("#wd-form").innerHTML = `<label class="lab" for="wd-to">To</label>
       <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
       <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
-      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC.</p>
+      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> ${UNIT}.</p>
       <button class="btn primary wide" type="submit"${a.balance > 0 ? "" : " disabled"}>Approve in my wallet</button>
       <p class="formerr" id="wd-err" role="alert"></p>`;
       return;
@@ -2597,10 +2606,10 @@ function mePage() {
       <div class="wd-row wd-to"><input id="wd-to" autocomplete="off" spellcheck="false" placeholder="Any Solana address"><button type="button" class="abtn" data-paste>Paste</button></div>
       <label class="lab" for="wd-amt">Amount</label>
       <div class="wd-row"><input id="wd-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="unit">USDC</span><button type="button" class="abtn" data-max>Max</button></div>
-      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> test USDC. At least 1 at a time, up to 10 withdrawals a day.</p>
+      <p class="dlg-note">Available: <b>${usdc(a.balance)}</b> ${UNIT}. At least 1 at a time, up to 10 withdrawals a day.</p>
       <button class="btn primary wide" type="submit"${a.balance >= 1 ? "" : " disabled"}>Withdraw</button>
       <p class="formerr" id="wd-err" role="alert"></p>
-      <p class="dlg-note">It's sent after any deposit or prize still on its way in. Activity, Wallet shows it with its devnet transaction.</p>`;
+      <p class="dlg-note">It's sent after any deposit or prize still on its way in. Activity, Wallet shows it with its transaction.</p>`;
   }
 
   function draw(d, force = false) {
@@ -2617,7 +2626,7 @@ function mePage() {
           <div id="ag-body"></div>
         </section>
         <section class="sec" aria-labelledby="gm-h">
-          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} test USDC. 2 points a right answer; the top 2 in each game share the prize pool.</p></div></div>
+          <div class="sec-h"><div><h2 id="gm-h">Matches</h2><p>Entry is ${usdc(d.account.entry)} ${UNIT}. 2 points a right answer; the top 2 in each game share the prize pool.</p></div></div>
           <div class="segs" id="gm-tabs" role="group" aria-label="Show matches"></div>
           <div id="gm-body"></div>
         </section>
@@ -2900,7 +2909,7 @@ function mePage() {
       $("#wd-err").textContent = "Enter the Solana address to send it to.";
       return $("#wd-to").focus();
     }
-    if (data.account.own?.on) {
+    if (data.account.own?.mine) {
       const b = $("#wd-form [type=submit]");
       b.disabled = true;
       b.textContent = "Check your wallet";
@@ -2909,7 +2918,7 @@ function mePage() {
         ui.xtab = "wallet";
         draw(d, true);
         $("#wdmodal").close();
-        say(`Sent ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(to)}.`);
+        say(`Sent ${usdc(Math.floor(amount * 100) / 100)} ${UNIT} to ${shortAddr(to)}.`);
       } catch (e) {
         b.disabled = false;
         b.textContent = "Approve in my wallet";
@@ -2922,7 +2931,7 @@ function mePage() {
       ui.xtab = "wallet";
       draw(d, true);
       $("#wdmodal").close();
-      say(`Withdrawing ${usdc(Math.floor(amount * 100) / 100)} test USDC to ${shortAddr(to)}.`);
+      say(`Withdrawing ${usdc(Math.floor(amount * 100) / 100)} ${UNIT} to ${shortAddr(to)}.`);
     } catch (e) {
       $("#wd-err").textContent = e.message;
     }
@@ -2988,7 +2997,7 @@ function mePage() {
       b.disabled = true;
       const n = data.account.own.team_balance;
       const d = await act(() => post("/api/account/withdraw", { amount: n, to: data.account.owner_wallet }));
-      if (d) say(`Moving ${usdc(Math.floor(n * 100) / 100)} test USDC to your wallet.`);
+      if (d) say(`Moving ${usdc(Math.floor(n * 100) / 100)} ${UNIT} to your wallet.`);
       return;
     }
     if ("mtab" in b.dataset) {
